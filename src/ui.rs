@@ -1,27 +1,11 @@
-use freya::{
-    clipboard::Clipboard,
-    icons::lucide,
-    prelude::*,
-    router::RouterContext,
-};
-use qrcode::{
-    QrCode,
-    render::svg,
-};
+use freya::{clipboard::Clipboard, icons::lucide, prelude::*, router::RouterContext};
+use qrcode::{QrCode, render::svg};
 
 use crate::{
     app::Route,
-    engine::{
-        Engine,
-        TxKind,
-        TxStatus,
-        TxView,
-    },
+    engine::{Engine, TxKind, TxStatus, TxView},
     fmt,
-    state::{
-        Refresh,
-        SelectedTx,
-    },
+    state::{Refresh, SelectedTx},
 };
 
 /// Liquid's teal: what can be pressed, and money coming in.
@@ -90,7 +74,12 @@ pub fn icon_badge(bytes: Bytes, size: f32, color: Color, background: Color) -> R
 }
 
 /// A round action, its name under it.
-pub fn round_action(glyph: Bytes, text: &'static str, primary: bool, on_press: impl FnMut(Event<PressEventData>) + 'static) -> Rect {
+pub fn round_action(
+    glyph: Bytes,
+    text: &'static str,
+    primary: bool,
+    on_press: impl FnMut(Event<PressEventData>) + 'static,
+) -> Rect {
     let colors = palette();
     let (background, foreground) = if primary {
         (Fill::from(ACCENT), colors.background)
@@ -112,7 +101,12 @@ pub fn round_action(glyph: Bytes, text: &'static str, primary: bool, on_press: i
                 .center()
                 .child(icon(glyph, 24., foreground)),
         )
-        .child(label().font_size(13.).color(colors.text_secondary).text(text))
+        .child(
+            label()
+                .font_size(13.)
+                .color(colors.text_secondary)
+                .text(text),
+        )
 }
 
 /// Screen title row, with an optional back button and something on its right.
@@ -161,7 +155,12 @@ pub fn heading(text: impl Into<String>) -> Rect {
                 .corner_radius(2.)
                 .background(ACCENT),
         )
-        .child(label().font_size(16.).font_weight(FontWeight::BOLD).text(text.into()))
+        .child(
+            label()
+                .font_size(16.)
+                .font_weight(FontWeight::BOLD)
+                .text(text.into()),
+        )
 }
 
 /// A surface with `rows` under each other, divided.
@@ -219,7 +218,12 @@ pub fn kv_row(key: impl Into<String>, value: impl Into<String>) -> Rect {
         .padding((11., 0.))
         .spacing(12.)
         .cross_align(Alignment::center())
-        .child(label().font_size(14.).color(colors.text_secondary).text(key.into()))
+        .child(
+            label()
+                .font_size(14.)
+                .color(colors.text_secondary)
+                .text(key.into()),
+        )
         .child(
             SelectableText::new()
                 .width(Size::flex(1.))
@@ -237,7 +241,12 @@ pub fn field(key: impl Into<String>, value: impl Into<String>) -> Rect {
         .width(Size::fill())
         .padding((11., 0.))
         .spacing(4.)
-        .child(label().font_size(14.).color(colors.text_secondary).text(key.into()))
+        .child(
+            label()
+                .font_size(14.)
+                .color(colors.text_secondary)
+                .text(key.into()),
+        )
         .child(
             SelectableText::new()
                 .width(Size::fill())
@@ -329,7 +338,11 @@ pub fn empty_state(text: impl Into<String>) -> Rect {
         .padding((24., 12.))
         .spacing(10.)
         .center()
-        .child(icon(lucide::droplet(), 28., colors.text_secondary.with_a(140)))
+        .child(icon(
+            lucide::droplet(),
+            28.,
+            colors.text_secondary.with_a(140),
+        ))
         .child(
             label()
                 .width(Size::fill())
@@ -343,11 +356,22 @@ pub fn qr_svg(data: &str) -> Option<Bytes> {
     // Bech32 and blech32 read the same in capitals, which QR codes hold more compactly; anything
     // else, like a Cassis invoice or a `cop://` link, is case-sensitive.
     let lower = data.to_ascii_lowercase();
-    let bech32 = ["lq1", "tlq1", "ex1", "tex1", "liquidnetwork:", "liquidtestnet:"]
-        .iter()
-        .any(|p| lower.starts_with(p))
+    let bech32 = [
+        "lq1",
+        "tlq1",
+        "ex1",
+        "tex1",
+        "liquidnetwork:",
+        "liquidtestnet:",
+    ]
+    .iter()
+    .any(|p| lower.starts_with(p))
         && !lower.contains('?');
-    let data = if bech32 { data.to_uppercase() } else { data.to_owned() };
+    let data = if bech32 {
+        data.to_uppercase()
+    } else {
+        data.to_owned()
+    };
     let code = QrCode::new(data.as_bytes()).ok()?;
     let image = code
         .render::<svg::Color>()
@@ -439,14 +463,14 @@ pub fn button() -> Button {
 
 /// A wide button.
 pub fn wide_button(text: impl Into<String>) -> Button {
-    button()
-        .expanded()
-        .width(Size::fill())
-        .child(text.into())
+    button().expanded().width(Size::fill()).child(text.into())
 }
 
 /// Two or more choices side by side, one picked.
-pub fn segmented<T: Clone + PartialEq + 'static>(mut state: State<T>, options: &[(T, &'static str)]) -> Rect {
+pub fn segmented<T: Clone + PartialEq + 'static>(
+    mut state: State<T>,
+    options: &[(T, &'static str)],
+) -> Rect {
     let colors = palette();
     rect()
         .horizontal()
@@ -464,14 +488,25 @@ pub fn segmented<T: Clone + PartialEq + 'static>(mut state: State<T>, options: &
                 .padding((9., 8.))
                 .corner_radius(12.)
                 .center()
-                .maybe(selected, |el| el.background(CASSIS).shadow(Shadow::new().y(3.).blur(10.).color(CASSIS.with_a(110))))
+                .maybe(selected, |el| {
+                    el.background(CASSIS)
+                        .shadow(Shadow::new().y(3.).blur(10.).color(CASSIS.with_a(110)))
+                })
                 .cursor(CursorIcon::Pointer)
                 .on_press(move |_| state.set(value.clone()))
                 .child(
                     label()
                         .font_size(14.)
-                        .font_weight(if selected { FontWeight::BOLD } else { FontWeight::NORMAL })
-                        .color(if selected { Color::WHITE } else { colors.text_secondary })
+                        .font_weight(if selected {
+                            FontWeight::BOLD
+                        } else {
+                            FontWeight::NORMAL
+                        })
+                        .color(if selected {
+                            Color::WHITE
+                        } else {
+                            colors.text_secondary
+                        })
                         .max_lines(1)
                         .text(*text),
                 )
@@ -531,7 +566,11 @@ impl Component for AmountKeypad {
                     .child(self::amount(
                         value,
                         44.,
-                        if value == 0 { colors.text_placeholder } else { colors.text_primary },
+                        if value == 0 {
+                            colors.text_placeholder
+                        } else {
+                            colors.text_primary
+                        },
                     ))
                     .child(
                         rect()
@@ -542,7 +581,11 @@ impl Component for AmountKeypad {
                                 rect()
                                     .padding((6., 12.))
                                     .corner_radius(10.)
-                                    .background(if on { ACCENT.with_a(50) } else { colors.surface_secondary })
+                                    .background(if on {
+                                        ACCENT.with_a(50)
+                                    } else {
+                                        colors.surface_secondary
+                                    })
                                     .cursor(CursorIcon::Pointer)
                                     .on_press(move |_| amount.set(preset))
                                     .child(
@@ -663,7 +706,11 @@ impl Component for TxRow {
                                     .font_size(12.)
                                     .color(colors.text_secondary)
                                     .max_lines(1)
-                                    .text(format!("{} · {}", tx.kind.label(), fmt::relative(tx.at))),
+                                    .text(format!(
+                                        "{} · {}",
+                                        tx.kind.label(),
+                                        fmt::relative(tx.at)
+                                    )),
                             )
                             .maybe_child(tx_status_pill(tx.status)),
                     ),
@@ -689,14 +736,16 @@ pub fn tx_status_pill(status: TxStatus) -> Option<Rect> {
 
 /// Rows for a list of transactions, with dividers between them.
 pub fn tx_list(txs: &[TxView]) -> Rect {
-    rect().width(Size::fill()).children(txs.iter().enumerate().map(|(i, tx)| {
-        rect()
-            .key(tx.id.clone())
-            .width(Size::fill())
-            .maybe(i > 0, |el| el.child(divider()))
-            .child(TxRow { tx: tx.clone() })
-            .into_element()
-    }))
+    rect()
+        .width(Size::fill())
+        .children(txs.iter().enumerate().map(|(i, tx)| {
+            rect()
+                .key(tx.id.clone())
+                .width(Size::fill())
+                .maybe(i > 0, |el| el.child(divider()))
+                .child(TxRow { tx: tx.clone() })
+                .into_element()
+        }))
 }
 
 /// A dimmed overlay over the window with `content` near its bottom: the wallet's own screens that

@@ -96,7 +96,12 @@ impl Engine {
         let seed = bip39::Mnemonic::parse(&phrase)
             .map_err(|e| format!("recovery phrase: {e}"))?
             .to_seed("");
-        let wallet = Arc::new(LiquidWallet::open(chain.clone(), &phrase, &dir.join("liquid"), db.clone())?);
+        let wallet = Arc::new(LiquidWallet::open(
+            chain.clone(),
+            &phrase,
+            &dir.join("liquid"),
+            db.clone(),
+        )?);
         let node = runtime.block_on(Node::start(
             NodeConfig {
                 keys: home.keys.clone(),
@@ -123,7 +128,10 @@ impl Engine {
             // One is enough: what changed is read again whole.
             changes: async_channel::bounded(1),
         }));
-        engine.0.node.set_preimage_releaser(invoice::releaser(&engine.0));
+        engine
+            .0
+            .node
+            .set_preimage_releaser(invoice::releaser(&engine.0));
         engine.0.runtime.spawn(engine.clone().open_portal());
         engine.spawn_upkeep();
         Ok(engine)
@@ -143,7 +151,13 @@ impl Engine {
 
     /// The twelve words that recover the wallet.
     pub fn recovery_phrase(&self) -> String {
-        self.0.home.lock().unwrap_or_else(|e| e.into_inner()).config.mnemonic.clone()
+        self.0
+            .home
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .config
+            .mnemonic
+            .clone()
     }
 
     /// What `text` asks to be paid, if it is a Liquid address or payment link: see [`uri::parse`].

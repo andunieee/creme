@@ -158,9 +158,17 @@ impl Engine {
         let address = (!incoming).then(|| self.paid_address(tx)).flatten();
         TxView {
             id: format!("{CHAIN}{}", tx.txid),
-            kind: if incoming { TxKind::Received } else { TxKind::Sent },
+            kind: if incoming {
+                TxKind::Received
+            } else {
+                TxKind::Sent
+            },
             // A send shows what left for the payee; the fee is apart.
-            amount_sat: if incoming { net.unsigned_abs() } else { net.unsigned_abs().saturating_sub(tx.fee) },
+            amount_sat: if incoming {
+                net.unsigned_abs()
+            } else {
+                net.unsigned_abs().saturating_sub(tx.fee)
+            },
             fee_sat: if incoming { 0 } else { tx.fee },
             description: match address {
                 Some(address) => format!("To {}", crate::fmt::short(&address)),
@@ -168,12 +176,20 @@ impl Engine {
                 None => "To yourself".to_owned(),
             },
             at: tx.timestamp.map_or_else(unix_now, u64::from),
-            status: if tx.height.is_some() { TxStatus::Done } else { TxStatus::Pending },
+            status: if tx.height.is_some() {
+                TxStatus::Done
+            } else {
+                TxStatus::Pending
+            },
         }
     }
 
     fn explorer(&self, txid: &str) -> String {
-        let path = if self.chain().is_mainnet() { "liquid" } else { "liquidtestnet" };
+        let path = if self.chain().is_mainnet() {
+            "liquid"
+        } else {
+            "liquidtestnet"
+        };
         format!("https://blockstream.info/{path}/tx/{txid}")
     }
 
@@ -218,12 +234,18 @@ impl Engine {
         let (engine, id) = (self.clone(), id.to_owned());
         self.run(async move {
             if let Some(txid) = id.strip_prefix(CHAIN) {
-                let tx = engine.0.wallet.transaction(txid).ok_or("this transaction is gone")?;
+                let tx = engine
+                    .0
+                    .wallet
+                    .transaction(txid)
+                    .ok_or("this transaction is gone")?;
                 let view = engine.chain_view(&tx);
                 return Ok(TxDetail {
                     txid: Some(txid.to_owned()),
                     height: tx.height,
-                    address: (!view.kind.incoming()).then(|| engine.paid_address(&tx)).flatten(),
+                    address: (!view.kind.incoming())
+                        .then(|| engine.paid_address(&tx))
+                        .flatten(),
                     explorer: Some(engine.explorer(txid)),
                     view,
                     peer: None,
@@ -245,14 +267,24 @@ impl Engine {
                 .map_err(|e| e.to_string())?
                 .ok_or("this payment is gone")?;
             let cop_session = match &t.cop_session {
-                Some(session) => engine.0.db.cop_sessions().get(session.clone()).map_err(|e| e.to_string())?,
+                Some(session) => engine
+                    .0
+                    .db
+                    .cop_sessions()
+                    .get(session.clone())
+                    .map_err(|e| e.to_string())?,
                 None => None,
             };
             let pending_htlcs = match t.direction {
                 CassisDirection::Sent => engine.locked_htlcs(|hash| hash == id).await?,
                 CassisDirection::Received => Vec::new(),
             };
-            let mut rows = engine.0.db.htlc_txes().by_payment_hash(id.clone()).map_err(|e| e.to_string())?;
+            let mut rows = engine
+                .0
+                .db
+                .htlc_txes()
+                .by_payment_hash(id.clone())
+                .map_err(|e| e.to_string())?;
             rows.sort_by_key(|r| r.at);
             let mut chain = Vec::new();
             for row in rows {

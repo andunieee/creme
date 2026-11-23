@@ -42,7 +42,8 @@ impl Component for TransactionsScreen {
 
         let body: Element = match &*txs.state().read() {
             FutureState::Fulfilled(Ok(list)) => {
-                let shown: Vec<TxView> = list.iter().filter(|t| filter().keeps(t)).cloned().collect();
+                let shown: Vec<TxView> =
+                    list.iter().filter(|t| filter().keeps(t)).cloned().collect();
                 if shown.is_empty() {
                     empty_state("No transactions here yet.").into_element()
                 } else {
@@ -70,7 +71,11 @@ impl Component for TransactionsScreen {
                     .spacing(14.)
                     .child(segmented(
                         filter,
-                        &[(Filter::All, "All"), (Filter::Cassis, "Cassis"), (Filter::Chain, "On chain")],
+                        &[
+                            (Filter::All, "All"),
+                            (Filter::Cassis, "Cassis"),
+                            (Filter::Chain, "On chain"),
+                        ],
                     ))
                     .child(body),
             )

@@ -1,9 +1,6 @@
 use std::time::Duration;
 
-use freya::{
-    icons::lucide,
-    prelude::*,
-};
+use freya::{icons::lucide, prelude::*};
 
 use crate::{
     engine::{ReceiveLink, store::CassisStatus},
@@ -50,7 +47,13 @@ impl Component for ReceiveScreen {
                     .width(Size::fill())
                     .padding((4., 16., 24., 16.))
                     .spacing(18.)
-                    .child(segmented(way, &[(Way::Cassis, "Cassis link"), (Way::Address, "Liquid address")]))
+                    .child(segmented(
+                        way,
+                        &[
+                            (Way::Cassis, "Cassis link"),
+                            (Way::Address, "Liquid address"),
+                        ],
+                    ))
                     .child(body),
             )
     }
@@ -95,9 +98,11 @@ impl Component for CassisReceive {
                                 if !matches!(*stage.read(), Stage::Waiting(..)) {
                                     return;
                                 }
-                                let paid = engine.link_invoices(&request).into_iter().find(|invoice| {
-                                    engine.payment_status(&invoice.payment_hash) == Some(CassisStatus::Done)
-                                });
+                                let paid =
+                                    engine.link_invoices(&request).into_iter().find(|invoice| {
+                                        engine.payment_status(&invoice.payment_hash)
+                                            == Some(CassisStatus::Done)
+                                    });
                                 if let Some(invoice) = paid {
                                     bump(refresh);
                                     stage.set(Stage::Done(invoice.amount_sat));
@@ -118,14 +123,30 @@ impl Component for CassisReceive {
             Stage::Asking => rect()
                 .width(Size::fill())
                 .spacing(16.)
-                .child(segmented(payer_chooses, &[(false, "Set the amount"), (true, "Payer chooses")]))
-                .maybe(!payer_chooses(), |el| el.child(AmountKeypad { amount, presets: PRESETS }))
-                .child(Input::new(memo).width(Size::fill()).placeholder("What it is for (optional)"))
+                .child(segmented(
+                    payer_chooses,
+                    &[(false, "Set the amount"), (true, "Payer chooses")],
+                ))
+                .maybe(!payer_chooses(), |el| {
+                    el.child(AmountKeypad {
+                        amount,
+                        presets: PRESETS,
+                    })
+                })
                 .child(
-                    wide_button(if busy() { "Making the link…" } else { "Create link" })
-                        .filled()
-                        .enabled((payer_chooses() || amount() > 0) && !busy())
-                        .on_press(create),
+                    Input::new(memo)
+                        .width(Size::fill())
+                        .placeholder("What it is for (optional)"),
+                )
+                .child(
+                    wide_button(if busy() {
+                        "Making the link…"
+                    } else {
+                        "Create link"
+                    })
+                    .filled()
+                    .enabled((payer_chooses() || amount() > 0) && !busy())
+                    .on_press(create),
                 ),
             Stage::Waiting(link, sats) => rect()
                 .width(Size::fill())
@@ -146,9 +167,15 @@ impl Component for CassisReceive {
                         .font_size(13.)
                         .color(palette().text_secondary)
                         .text_align(TextAlign::Center)
-                        .text("Keep Crème open until you are paid: the link is answered from here."),
+                        .text(
+                            "Keep Crème open until you are paid: the link is answered from here.",
+                        ),
                 )
-                .child(wide_button("Cancel").flat().on_press(move |_| stage.set(Stage::Asking))),
+                .child(
+                    wide_button("Cancel")
+                        .flat()
+                        .on_press(move |_| stage.set(Stage::Asking)),
+                ),
             Stage::Done(received) => rect()
                 .width(Size::fill())
                 .padding((24., 0.))
@@ -161,12 +188,20 @@ impl Component for CassisReceive {
                         .font_weight(FontWeight::BOLD)
                         .text(format!("Received {}", fmt::sats(received))),
                 )
-                .child(wide_button("Done").filled().on_press(move |_| stage.set(Stage::Asking))),
+                .child(
+                    wide_button("Done")
+                        .filled()
+                        .on_press(move |_| stage.set(Stage::Asking)),
+                ),
             Stage::Failed(error) => rect()
                 .width(Size::fill())
                 .spacing(12.)
                 .child(notice(error, NEGATIVE))
-                .child(wide_button("Try again").outline().on_press(move |_| stage.set(Stage::Asking))),
+                .child(
+                    wide_button("Try again")
+                        .outline()
+                        .on_press(move |_| stage.set(Stage::Asking)),
+                ),
         }
     }
 }
@@ -197,7 +232,9 @@ impl Component for AddressReceive {
                 .width(Size::fill())
                 .spacing(16.)
                 .cross_align(Alignment::center())
-                .child(QrCard { data: address.clone() })
+                .child(QrCard {
+                    data: address.clone(),
+                })
                 .child(
                     rect()
                         .horizontal()

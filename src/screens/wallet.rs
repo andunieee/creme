@@ -1,8 +1,4 @@
-use freya::{
-    icons::lucide,
-    prelude::*,
-    router::RouterContext,
-};
+use freya::{icons::lucide, prelude::*, router::RouterContext};
 
 use crate::{
     app::{Route, go},
@@ -84,7 +80,14 @@ impl Component for WalletScreen {
                     .font_weight(FontWeight::EXTRA_BOLD)
                     .text("Crème"),
             )
-            .child(pill(engine.chain().name(), if engine.chain().is_mainnet() { ACCENT } else { PENDING }));
+            .child(pill(
+                engine.chain().name(),
+                if engine.chain().is_mainnet() {
+                    ACCENT
+                } else {
+                    PENDING
+                },
+            ));
 
         ScrollView::new()
             .width(Size::fill())
@@ -105,18 +108,32 @@ impl Component for WalletScreen {
                             .horizontal()
                             .width(Size::fill())
                             .content(Content::flex())
-                            .child(round_action(lucide::arrow_up_right(), "Send", false, |_| {
-                                let _ = RouterContext::get().push(Route::Send);
+                            .child(round_action(
+                                lucide::arrow_up_right(),
+                                "Send",
+                                false,
+                                |_| {
+                                    let _ = RouterContext::get().push(Route::Send);
+                                },
+                            ))
+                            .child(round_action(lucide::scan_line(), "Scan", true, |_| {
+                                go(Route::Pay)
                             }))
-                            .child(round_action(lucide::scan_line(), "Scan", true, |_| go(Route::Pay)))
-                            .child(round_action(lucide::arrow_down_left(), "Receive", false, |_| go(Route::Receive))),
+                            .child(round_action(
+                                lucide::arrow_down_left(),
+                                "Receive",
+                                false,
+                                |_| go(Route::Receive),
+                            )),
                     )
                     .maybe_child(error.map(|e| notice(e, NEGATIVE)))
                     .maybe_child(held.as_ref().map(|held| {
                         rect()
                             .width(Size::fill())
                             .spacing(22.)
-                            .child(CoinPills { coins: held.coins.clone() })
+                            .child(CoinPills {
+                                coins: held.coins.clone(),
+                            })
                             .maybe(!held.locked.is_empty(), |el| {
                                 el.child(LockedPills {
                                     htlcs: held.locked.clone(),
@@ -145,7 +162,8 @@ impl Component for WalletScreen {
                             )
                             .child(match &*recent.state().read() {
                                 FutureState::Fulfilled(Ok(list)) if list.is_empty() => {
-                                    empty_state("Nothing yet. Receive some L-BTC to start.").into_element()
+                                    empty_state("Nothing yet. Receive some L-BTC to start.")
+                                        .into_element()
                                 }
                                 FutureState::Fulfilled(Ok(list)) => rect()
                                     .width(Size::fill())
@@ -154,7 +172,9 @@ impl Component for WalletScreen {
                                     .background(colors.surface_secondary)
                                     .child(tx_list(&list[..list.len().min(RECENT)]))
                                     .into_element(),
-                                FutureState::Fulfilled(Err(e)) => notice(e.clone(), NEGATIVE).into_element(),
+                                FutureState::Fulfilled(Err(e)) => {
+                                    notice(e.clone(), NEGATIVE).into_element()
+                                }
                                 _ => loading().into_element(),
                             }),
                     ),
@@ -229,10 +249,19 @@ impl Component for BalanceCard {
                     .spacing(8.)
                     .cross_align(Alignment::center())
                     .child(icon(lucide::droplet(), 14., ACCENT_LIGHT))
-                    .child(label().font_size(13.).color(soft).text(format!("{:.8} L-BTC", balance as f64 / 1e8)))
+                    .child(
+                        label()
+                            .font_size(13.)
+                            .color(soft)
+                            .text(format!("{:.8} L-BTC", balance as f64 / 1e8)),
+                    )
                     .maybe(locked > 0, |el| {
-                        el.child(icon(lucide::lock(), 14., ACCENT_LIGHT))
-                            .child(label().font_size(13.).color(soft).text(format!("{} in HTLCs", fmt::sats(locked))))
+                        el.child(icon(lucide::lock(), 14., ACCENT_LIGHT)).child(
+                            label()
+                                .font_size(13.)
+                                .color(soft)
+                                .text(format!("{} in HTLCs", fmt::sats(locked))),
+                        )
                     }),
             )
     }

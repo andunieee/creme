@@ -1,21 +1,9 @@
-use freya::{
-    icons::lucide,
-    prelude::*,
-    router::*,
-};
+use freya::{icons::lucide, prelude::*, router::*};
 
 use crate::{
-    engine::{
-        Chain,
-        Engine,
-    },
+    engine::{Chain, Engine},
     screens::*,
-    state::{
-        PendingFlow,
-        PendingSend,
-        Refresh,
-        SelectedTx,
-    },
+    state::{PendingFlow, PendingSend, Refresh, SelectedTx},
     ui::*,
 };
 
@@ -67,7 +55,11 @@ pub fn wallet_theme(dark: bool) -> Theme {
 /// Where the wallet keeps its files: a folder per network, each with its own recovery phrase.
 fn data_dir(chain: &Chain) -> std::path::PathBuf {
     let base = base_dir();
-    if chain.is_mainnet() { base } else { base.join("testnet") }
+    if chain.is_mainnet() {
+        base
+    } else {
+        base.join("testnet")
+    }
 }
 
 #[cfg(target_os = "android")]
@@ -84,8 +76,12 @@ fn base_dir() -> std::path::PathBuf {
 fn base_dir() -> std::path::PathBuf {
     std::env::var_os("CREME_HOME")
         .map(Into::into)
-        .or_else(|| std::env::var_os("XDG_DATA_HOME").map(|d| std::path::PathBuf::from(d).join("creme")))
-        .or_else(|| std::env::var_os("HOME").map(|d| std::path::PathBuf::from(d).join(".local/share/creme")))
+        .or_else(|| {
+            std::env::var_os("XDG_DATA_HOME").map(|d| std::path::PathBuf::from(d).join("creme"))
+        })
+        .or_else(|| {
+            std::env::var_os("HOME").map(|d| std::path::PathBuf::from(d).join(".local/share/creme"))
+        })
         .unwrap_or_else(|| std::path::PathBuf::from("creme-data"))
 }
 
@@ -101,7 +97,8 @@ pub fn app() -> impl IntoElement {
     use_provide_context(move || Refresh(refresh));
 
     // Opening the wallet takes the database and the node; it happens once, with the first frame.
-    let engine = use_hook(|| Chain::from_env().and_then(|chain| Engine::start(&data_dir(&chain), chain)));
+    let engine =
+        use_hook(|| Chain::from_env().and_then(|chain| Engine::start(&data_dir(&chain), chain)));
     match engine {
         Ok(engine) => {
             let changes = engine.changes();
@@ -123,7 +120,10 @@ pub fn app() -> impl IntoElement {
             .spacing(20.)
             .center()
             .child(logo(96.))
-            .child(notice(format!("The wallet could not start: {error}"), NEGATIVE))
+            .child(notice(
+                format!("The wallet could not start: {error}"),
+                NEGATIVE,
+            ))
             .into_element(),
     }
 }
@@ -225,11 +225,20 @@ impl Component for Shell {
                         .cross_align(Alignment::center())
                         .margin((0., 6., 22., 6.))
                         .child(logo(40.))
-                        .child(label().font_size(24.).font_weight(FontWeight::EXTRA_BOLD).text("Crème")),
+                        .child(
+                            label()
+                                .font_size(24.)
+                                .font_weight(FontWeight::EXTRA_BOLD)
+                                .text("Crème"),
+                        ),
                 )
                 .child(SideTab::new(Route::Wallet, "Wallet", lucide::wallet))
                 .child(SideTab::new(Route::Pay, "Scan & pay", lucide::scan_line))
-                .child(SideTab::new(Route::Receive, "Receive", lucide::arrow_down_left))
+                .child(SideTab::new(
+                    Route::Receive,
+                    "Receive",
+                    lucide::arrow_down_left,
+                ))
                 .child(SideTab::new(Route::Transactions, "Activity", lucide::list))
                 .child(SideTab::new(Route::Settings, "Settings", lucide::settings));
             root.horizontal().child(sidebar).child(outlet)
@@ -257,7 +266,15 @@ impl Component for Dock {
                 .spacing(5.)
                 .cursor(CursorIcon::Pointer)
                 .on_press(move |_| go(route.clone()))
-                .child(icon(glyph(), 23., if active { ACCENT } else { colors.text_secondary }))
+                .child(icon(
+                    glyph(),
+                    23.,
+                    if active {
+                        ACCENT
+                    } else {
+                        colors.text_secondary
+                    },
+                ))
                 .child(
                     rect()
                         .width(Size::px(if active { 16. } else { 0. }))
@@ -291,25 +308,18 @@ impl Component for Dock {
                     .child(tab(Route::Wallet, lucide::wallet))
                     .child(tab(Route::Transactions, lucide::list))
                     .child(
-                        rect()
-                            .width(Size::flex(1.))
-                            .center()
-                            .child(
-                                rect()
-                                    .width(Size::px(54.))
-                                    .height(Size::px(54.))
-                                    .corner_radius(27.)
-                                    .center()
-                                    .background(if scanning {
-                                        ACCENT
-                                    } else {
-                                        CASSIS
-                                    })
-                                    .shadow(Shadow::new().y(4.).blur(14.).color(ACCENT.with_a(90)))
-                                    .cursor(CursorIcon::Pointer)
-                                    .on_press(|_| go(Route::Pay))
-                                    .child(icon(lucide::scan_line(), 26., Color::WHITE)),
-                            ),
+                        rect().width(Size::flex(1.)).center().child(
+                            rect()
+                                .width(Size::px(54.))
+                                .height(Size::px(54.))
+                                .corner_radius(27.)
+                                .center()
+                                .background(if scanning { ACCENT } else { CASSIS })
+                                .shadow(Shadow::new().y(4.).blur(14.).color(ACCENT.with_a(90)))
+                                .cursor(CursorIcon::Pointer)
+                                .on_press(|_| go(Route::Pay))
+                                .child(icon(lucide::scan_line(), 26., Color::WHITE)),
+                        ),
                     )
                     .child(tab(Route::Receive, lucide::arrow_down_left))
                     .child(tab(Route::Settings, lucide::settings)),
@@ -338,7 +348,11 @@ impl Component for SideTab {
     fn render(&self) -> impl IntoElement {
         let colors = palette();
         let active = use_route::<Route>().tab() == self.route;
-        let color = if active { ACCENT } else { colors.text_secondary };
+        let color = if active {
+            ACCENT
+        } else {
+            colors.text_secondary
+        };
         let route = self.route.clone();
         rect()
             .horizontal()
@@ -354,8 +368,16 @@ impl Component for SideTab {
             .child(
                 label()
                     .font_size(15.)
-                    .font_weight(if active { FontWeight::BOLD } else { FontWeight::NORMAL })
-                    .color(if active { colors.text_primary } else { colors.text_secondary })
+                    .font_weight(if active {
+                        FontWeight::BOLD
+                    } else {
+                        FontWeight::NORMAL
+                    })
+                    .color(if active {
+                        colors.text_primary
+                    } else {
+                        colors.text_secondary
+                    })
                     .text(self.label),
             )
     }

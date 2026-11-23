@@ -1,7 +1,4 @@
-use freya::{
-    prelude::*,
-    router::RouterContext,
-};
+use freya::{prelude::*, router::RouterContext};
 
 use crate::{
     app::Route,
@@ -19,7 +16,10 @@ pub struct TransactionScreen;
 impl Component for TransactionScreen {
     fn render(&self) -> impl IntoElement {
         let Some(id) = use_consume::<SelectedTx>().0.read().clone() else {
-            return rect().expanded().child(page_header("Transaction", true)).into_element();
+            return rect()
+                .expanded()
+                .child(page_header("Transaction", true))
+                .into_element();
         };
         let engine = use_engine();
         let refresh = use_refresh();
@@ -44,7 +44,12 @@ impl Component for TransactionScreen {
             .width(Size::fill())
             .height(Size::fill())
             .child(page_header("Transaction", true))
-            .child(rect().width(Size::fill()).padding((4., 16., 24., 16.)).child(body))
+            .child(
+                rect()
+                    .width(Size::fill())
+                    .padding((4., 16., 24., 16.))
+                    .child(body),
+            )
             .into_element()
     }
 }
@@ -69,12 +74,18 @@ fn details(detail: &TxDetail, mut pending_flow: State<Option<FlowRequest>>) -> R
         TxStatus::Failed => "Failed".to_owned(),
     };
 
-    let mut rows = vec![kv_row("Status", status), kv_row("When", fmt::relative_and_when(tx.at))];
+    let mut rows = vec![
+        kv_row("Status", status),
+        kv_row("When", fmt::relative_and_when(tx.at)),
+    ];
     if tx.fee_sat > 0 || !tx.kind.incoming() {
         rows.push(kv_row("Fee", fmt::sats(tx.fee_sat)));
     }
     if let Some(peer) = &detail.peer {
-        rows.push(kv_row(if tx.kind.incoming() { "From" } else { "To" }, peer.clone()));
+        rows.push(kv_row(
+            if tx.kind.incoming() { "From" } else { "To" },
+            peer.clone(),
+        ));
     }
     if let (Some(expires_at), TxStatus::Pending) = (detail.expires_at, tx.status) {
         rows.push(kv_row("Expires", fmt::relative_and_when(expires_at)));
@@ -105,7 +116,13 @@ fn details(detail: &TxDetail, mut pending_flow: State<Option<FlowRequest>>) -> R
                         .horizontal()
                         .spacing(8.)
                         .cross_align(Alignment::center())
-                        .child(label().font_size(13.).font_weight(FontWeight::BOLD).color(tint).text(tx.kind.label()))
+                        .child(
+                            label()
+                                .font_size(13.)
+                                .font_weight(FontWeight::BOLD)
+                                .color(tint)
+                                .text(tx.kind.label()),
+                        )
                         .maybe_child(tx_status_pill(tx.status)),
                 )
                 .child(
@@ -115,7 +132,13 @@ fn details(detail: &TxDetail, mut pending_flow: State<Option<FlowRequest>>) -> R
                         .color(amount_color)
                         .text(fmt::signed_sats(tx.amount_sat, tx.kind.incoming())),
                 )
-                .child(label().width(Size::fill()).font_size(15.).text_align(TextAlign::Center).text(tx.description.clone())),
+                .child(
+                    label()
+                        .width(Size::fill())
+                        .font_size(15.)
+                        .text_align(TextAlign::Center)
+                        .text(tx.description.clone()),
+                ),
         )
         .maybe_child(detail.error.clone().map(|e| notice(e, NEGATIVE)))
         .child(card(rows))
@@ -132,7 +155,15 @@ fn details(detail: &TxDetail, mut pending_flow: State<Option<FlowRequest>>) -> R
                             rect()
                                 .width(Size::fill())
                                 .child(kv_row(
-                                    format!("{}{}", step.step, if step.confirmed { "" } else { " · unconfirmed" }),
+                                    format!(
+                                        "{}{}",
+                                        step.step,
+                                        if step.confirmed {
+                                            ""
+                                        } else {
+                                            " · unconfirmed"
+                                        }
+                                    ),
                                     format!(
                                         "{}{}",
                                         if step.net_sat > 0 { "+" } else { "" },
@@ -201,13 +232,15 @@ fn details(detail: &TxDetail, mut pending_flow: State<Option<FlowRequest>>) -> R
                 ]))
                 .maybe_child(uri.map(|uri| {
                     let id = session.id.0.clone();
-                    wide_button("Reopen the order").outline().on_press(move |_| {
-                        pending_flow.set(Some(FlowRequest {
-                            uri: uri.clone(),
-                            session: Some(id.clone()),
-                        }));
-                        let _ = RouterContext::get().push(Route::Order);
-                    })
+                    wide_button("Reopen the order")
+                        .outline()
+                        .on_press(move |_| {
+                            pending_flow.set(Some(FlowRequest {
+                                uri: uri.clone(),
+                                session: Some(id.clone()),
+                            }));
+                            let _ = RouterContext::get().push(Route::Order);
+                        })
                 }))
         }))
 }

@@ -143,7 +143,12 @@ impl Engine {
             serde_json::from_value(invoice).map_err(|e| format!("not a Cassis invoice: {e}"))?;
         invoice.verify()?;
         let amount_sat = sats_for_msat(invoice.body.amount_msat);
-        let networks: Vec<String> = invoice.body.networks.iter().map(|n| n.target.network().0.clone()).collect();
+        let networks: Vec<String> = invoice
+            .body
+            .networks
+            .iter()
+            .map(|n| n.target.network().0.clone())
+            .collect();
         let balance_sat = self.balance().await?;
         Ok(PaymentOffer {
             amount_sat,
@@ -159,7 +164,11 @@ impl Engine {
     }
 
     /// Pay an offer, noting `notes` in the history.
-    pub async fn pay(&self, offer: &PaymentOffer, notes: PaymentNotes) -> Result<PaidInvoice, String> {
+    pub async fn pay(
+        &self,
+        offer: &PaymentOffer,
+        notes: PaymentNotes,
+    ) -> Result<PaidInvoice, String> {
         let (engine, offer) = (self.clone(), offer.clone());
         self.run(async move {
             let network = engine.chain().id.clone();
@@ -168,12 +177,27 @@ impl Engine {
                 description: notes.memo.or_else(|| offer.description.clone()),
                 peer: notes.peer,
                 cop_session: notes.cop_session.map(CopSessionId),
-                ..CassisTx::pending(hash.clone(), CassisDirection::Sent, offer.amount_sat, offer.expires_at)
+                ..CassisTx::pending(
+                    hash.clone(),
+                    CassisDirection::Sent,
+                    offer.amount_sat,
+                    offer.expires_at,
+                )
             };
-            engine.0.db.cassis_txes().upsert(&row).map_err(|e| e.to_string())?;
+            engine
+                .0
+                .db
+                .cassis_txes()
+                .upsert(&row)
+                .map_err(|e| e.to_string())?;
 
             // The HTLC is funded from the wallet's coins, see [`super::liquid`].
-            let outcome = match engine.0.node.pay(&offer.invoice, &network, &engine.relays(), &HashSet::new()).await {
+            let outcome = match engine
+                .0
+                .node
+                .pay(&offer.invoice, &network, &engine.relays(), &HashSet::new())
+                .await
+            {
                 // A payment that could not start has no route; otherwise the report says how far
                 // it got.
                 Ok(report) => {
@@ -196,7 +220,12 @@ impl Engine {
                     // lockup and what the routers took.
                     let spent = engine.spent_on(&hash).await;
                     row.fee_sat = spent.saturating_sub(offer.amount_sat);
-                    engine.0.db.cassis_txes().upsert(&row).map_err(|e| e.to_string())?;
+                    engine
+                        .0
+                        .db
+                        .cassis_txes()
+                        .upsert(&row)
+                        .map_err(|e| e.to_string())?;
                     Ok(PaidInvoice {
                         amount_sat: offer.amount_sat,
                         fee_sat: row.fee_sat,
@@ -205,7 +234,12 @@ impl Engine {
                 Err(error) => {
                     row.status = CassisStatus::Failed;
                     row.error = Some(error.clone());
-                    engine.0.db.cassis_txes().upsert(&row).map_err(|e| e.to_string())?;
+                    engine
+                        .0
+                        .db
+                        .cassis_txes()
+                        .upsert(&row)
+                        .map_err(|e| e.to_string())?;
                     Err(error)
                 }
             }
@@ -215,7 +249,12 @@ impl Engine {
 
     /// The sats the lockups of the payment `payment_hash` took out of the wallet, fees included.
     async fn spent_on(&self, payment_hash: &str) -> u64 {
-        let Ok(rows) = self.0.db.htlc_txes().by_payment_hash(payment_hash.to_owned()) else {
+        let Ok(rows) = self
+            .0
+            .db
+            .htlc_txes()
+            .by_payment_hash(payment_hash.to_owned())
+        else {
             return 0;
         };
         let mut spent = 0;
@@ -241,13 +280,20 @@ impl Engine {
         expires_in: Option<u64>,
         peer: Option<String>,
     ) -> Result<Value, String> {
-        let invoice = self.issue_invoice(amount_sat, memo, expires_in, peer).await?;
+        let invoice = self
+            .issue_invoice(amount_sat, memo, expires_in, peer)
+            .await?;
         serde_json::to_value(&invoice).map_err(|e| e.to_string())
     }
 
     /// Where the payment of the invoice for `payment_hash` is, once a payer has committed to it.
     pub fn payment_status(&self, payment_hash: &str) -> Option<CassisStatus> {
-        let row = self.0.db.cassis_txes().get(CassisTxHash(payment_hash.to_owned())).ok()??;
+        let row = self
+            .0
+            .db
+            .cassis_txes()
+            .get(CassisTxHash(payment_hash.to_owned()))
+            .ok()??;
         Some(row.status)
     }
 
@@ -296,7 +342,10 @@ impl Engine {
             return false;
         };
         let mut changed = false;
-        for mut row in rows.into_iter().filter(|r| r.status == CassisStatus::Pending) {
+        for mut row in rows
+            .into_iter()
+            .filter(|r| r.status == CassisStatus::Pending)
+        {
             let done = hash_bytes(&row.payment_hash.0).is_some_and(|hash| {
                 self.0
                     .node
@@ -328,8 +377,14 @@ mod tests {
     #[test]
     fn normalizes_relays() {
         assert_eq!(normalize_relay("nos.lol").as_deref(), Some("wss://nos.lol"));
-        assert_eq!(normalize_relay("  wss://relay.primal.net/ ").as_deref(), Some("wss://relay.primal.net"));
-        assert_eq!(normalize_relay("ws://localhost:7777").as_deref(), Some("ws://localhost:7777"));
+        assert_eq!(
+            normalize_relay("  wss://relay.primal.net/ ").as_deref(),
+            Some("wss://relay.primal.net")
+        );
+        assert_eq!(
+            normalize_relay("ws://localhost:7777").as_deref(),
+            Some("ws://localhost:7777")
+        );
         assert_eq!(normalize_relay("https://relay.example.com"), None);
         assert_eq!(normalize_relay("wss://"), None);
         assert_eq!(normalize_relay(""), None);

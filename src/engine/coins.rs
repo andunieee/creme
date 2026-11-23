@@ -60,7 +60,8 @@ impl WalletCoins {
 impl Engine {
     pub async fn balance(&self) -> Result<u64, String> {
         let engine = self.clone();
-        self.run(async move { Ok(engine.0.wallet.balance_sat()) }).await
+        self.run(async move { Ok(engine.0.wallet.balance_sat()) })
+            .await
     }
 
     /// The coins of the wallet, biggest first, and its pending HTLCs, first refundable first.
@@ -97,7 +98,13 @@ impl Engine {
         &self,
         keep: impl Fn(&str) -> bool,
     ) -> Result<Vec<LockedHtlcView>, String> {
-        let payments = self.0.node.db().pending_payments().all().map_err(|e| e.to_string())?;
+        let payments = self
+            .0
+            .node
+            .db()
+            .pending_payments()
+            .all()
+            .map_err(|e| e.to_string())?;
         let tip = self.0.wallet.synced_height();
         let mut locked = Vec::new();
         for payment in payments {
@@ -116,7 +123,11 @@ impl Engine {
                 payment_hash,
                 refund_height: terms.refund_height,
                 // Before a first sync the tip is not known; the expiry is close enough.
-                refundable_at: if tip == 0 { htlc.expiry } else { unix_now() + blocks * BLOCK_TIME_SECS },
+                refundable_at: if tip == 0 {
+                    htlc.expiry
+                } else {
+                    unix_now() + blocks * BLOCK_TIME_SECS
+                },
             });
         }
         locked.sort_by_key(|l| l.refund_height);
@@ -130,9 +141,14 @@ impl Engine {
     }
 
     /// What sending `amount` to `address` would cost.
-    pub async fn preview_send(&self, address: &str, amount: SendAmount) -> Result<SendPreview, String> {
+    pub async fn preview_send(
+        &self,
+        address: &str,
+        amount: SendAmount,
+    ) -> Result<SendPreview, String> {
         let (engine, address) = (self.clone(), address.to_owned());
-        self.run(async move { engine.0.wallet.preview_send(&address, amount).await }).await
+        self.run(async move { engine.0.wallet.preview_send(&address, amount).await })
+            .await
     }
 
     /// Send `amount` to `address`. Returns the txid.

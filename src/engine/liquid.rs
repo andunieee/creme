@@ -78,9 +78,17 @@ impl Chain {
             Ok(other) => return Err(format!("unknown network '{other}': use liquid or testnet")),
         };
         let (id, lwk, url) = if testnet {
-            ("liquid::testnet", LwkNetwork::TestnetLiquid, cassis_liquid::TESTNET_ESPLORA_URL)
+            (
+                "liquid::testnet",
+                LwkNetwork::TestnetLiquid,
+                cassis_liquid::TESTNET_ESPLORA_URL,
+            )
         } else {
-            ("liquid", LwkNetwork::Liquid, cassis_liquid::MAINNET_ESPLORA_URL)
+            (
+                "liquid",
+                LwkNetwork::Liquid,
+                cassis_liquid::MAINNET_ESPLORA_URL,
+            )
         };
         Ok(Self {
             id: NetworkId(id.into()),
@@ -95,7 +103,11 @@ impl Chain {
 
     /// What the screens call it.
     pub fn name(&self) -> &'static str {
-        if self.is_mainnet() { "Liquid" } else { "Liquid testnet" }
+        if self.is_mainnet() {
+            "Liquid"
+        } else {
+            "Liquid testnet"
+        }
     }
 }
 
@@ -185,11 +197,15 @@ impl LiquidWallet {
 
         // SLIP-77 blinding and BIP84 under SLIP-44 coin type 1776, as `cassis-liquid` and most
         // Liquid wallets derive them.
-        let blinding = signer.slip77_master_blinding_key().map_err(|e| format!("slip77 key: {e}"))?;
+        let blinding = signer
+            .slip77_master_blinding_key()
+            .map_err(|e| format!("slip77 key: {e}"))?;
         let coin_type = if network.is_mainnet() { 1776 } else { 1 };
         let account = DerivationPath::from_str(&format!("m/84'/{coin_type}'/0'"))
             .map_err(|e| e.to_string())?;
-        let xpub = signer.derive_xpub(&account).map_err(|e| format!("account key: {e}"))?;
+        let xpub = signer
+            .derive_xpub(&account)
+            .map_err(|e| format!("account key: {e}"))?;
         let descriptor: WolletDescriptor = format!(
             "ct(slip77({blinding}),elwpkh([{fingerprint}/84'/{coin_type}'/0']{xpub}/<0;1>/*))"
         )
@@ -236,11 +252,18 @@ impl LiquidWallet {
         let _syncing = self.syncing.lock().await;
         let update = {
             let wollet = self.wollet.lock().await;
-            self.esplora.lock().await.full_scan(&wollet).await.map_err(|e| format!("sync: {e}"))?
+            self.esplora
+                .lock()
+                .await
+                .full_scan(&wollet)
+                .await
+                .map_err(|e| format!("sync: {e}"))?
         };
         let mut wollet = self.wollet.lock().await;
         if let Some(update) = update {
-            wollet.apply_update(update).map_err(|e| format!("sync: {e}"))?;
+            wollet
+                .apply_update(update)
+                .map_err(|e| format!("sync: {e}"))?;
         }
         self.take_snapshot(&wollet)
     }
@@ -252,7 +275,10 @@ impl LiquidWallet {
     }
 
     fn snapshot(&self) -> Arc<Snapshot> {
-        self.snapshot.lock().unwrap_or_else(|e| e.into_inner()).clone()
+        self.snapshot
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
     }
 
     /// Whether the wallet was ever synced: before, it knows of no coins at all.
@@ -261,13 +287,22 @@ impl LiquidWallet {
     }
 
     pub fn balance_sat(&self) -> u64 {
-        self.snapshot().balance.get(&self.policy_asset()).copied().unwrap_or(0)
+        self.snapshot()
+            .balance
+            .get(&self.policy_asset())
+            .copied()
+            .unwrap_or(0)
     }
 
     /// The unspent L-BTC outputs of the wallet.
     pub fn utxos(&self) -> Vec<WalletTxOut> {
         let policy = self.policy_asset();
-        self.snapshot().utxos.iter().filter(|u| u.unblinded.asset == policy).cloned().collect()
+        self.snapshot()
+            .utxos
+            .iter()
+            .filter(|u| u.unblinded.asset == policy)
+            .cloned()
+            .collect()
     }
 
     /// Every transaction of the wallet, newest first.
@@ -277,7 +312,11 @@ impl LiquidWallet {
 
     pub fn transaction(&self, txid: &str) -> Option<WalletTx> {
         let txid = Txid::from_str(txid).ok()?;
-        self.snapshot().transactions.iter().find(|tx| tx.txid == txid).cloned()
+        self.snapshot()
+            .transactions
+            .iter()
+            .find(|tx| tx.txid == txid)
+            .cloned()
     }
 
     /// The height of the last block the wallet synced to.
@@ -298,7 +337,8 @@ impl LiquidWallet {
 
     /// An address of this chain, to send to.
     fn recipient(&self, address: &str) -> Result<Address, String> {
-        let address = Address::from_str(address.trim()).map_err(|e| format!("not a Liquid address: {e}"))?;
+        let address =
+            Address::from_str(address.trim()).map_err(|e| format!("not a Liquid address: {e}"))?;
         if address.params != self.chain.lwk.address_params() {
             return Err(format!("this address is not on {}", self.chain.name()));
         }
@@ -315,25 +355,38 @@ impl LiquidWallet {
         let builder = match (amount, to.is_blinded()) {
             (SendAmount::Sats(0), _) => return Err("Choose an amount to send.".into()),
             (SendAmount::Sats(sats), true) => builder.add_lbtc_recipient(to, sats),
-            (SendAmount::Sats(sats), false) => builder.add_explicit_recipient(to, sats, self.policy_asset()),
+            (SendAmount::Sats(sats), false) => {
+                builder.add_explicit_recipient(to, sats, self.policy_asset())
+            }
             (SendAmount::All, true) => builder.drain_lbtc_wallet().drain_lbtc_to(to),
             (SendAmount::All, false) => builder.drain_lbtc_wallet().drain_lbtc_to_explicit(to),
         }
         .map_err(|e| e.to_string())?;
         builder.finish().map_err(|e| match e {
-            lwk_wollet::Error::InsufficientFunds { .. } => "Not enough L-BTC to send this with its fee.".to_owned(),
+            lwk_wollet::Error::InsufficientFunds { .. } => {
+                "Not enough L-BTC to send this with its fee.".to_owned()
+            }
             e => e.to_string(),
         })
     }
 
     /// What sending `amount` to `address` would do.
-    pub async fn preview_send(&self, address: &str, amount: SendAmount) -> Result<SendPreview, String> {
+    pub async fn preview_send(
+        &self,
+        address: &str,
+        amount: SendAmount,
+    ) -> Result<SendPreview, String> {
         let to = self.recipient(address)?;
         let wollet = self.wollet.lock().await;
         let pset = self.build_send(&wollet, &to, amount)?;
         let details = wollet.get_details(&pset).map_err(|e| e.to_string())?;
         let fee_sat = details.balance().fees_in(&self.policy_asset());
-        let net = details.balance().balances().get(&self.policy_asset()).copied().unwrap_or(0);
+        let net = details
+            .balance()
+            .balances()
+            .get(&self.policy_asset())
+            .copied()
+            .unwrap_or(0);
         Ok(SendPreview {
             address: to.to_string(),
             amount_sat: net.unsigned_abs().saturating_sub(fee_sat),
@@ -354,11 +407,21 @@ impl LiquidWallet {
             }
             wollet.finalize(&mut pset).map_err(|e| e.to_string())?
         };
-        Ok(self.broadcast(&tx).await.map_err(|e| e.to_string())?.to_string())
+        Ok(self
+            .broadcast(&tx)
+            .await
+            .map_err(|e| e.to_string())?
+            .to_string())
     }
 
     async fn broadcast(&self, tx: &Transaction) -> Result<Txid, NetworkError> {
-        let txid = self.esplora.lock().await.broadcast(tx).await.map_err(lwk_error)?;
+        let txid = self
+            .esplora
+            .lock()
+            .await
+            .broadcast(tx)
+            .await
+            .map_err(lwk_error)?;
         // The next transaction must not pick the coins this one spent: esplora sees the mempool,
         // so a sync now registers them as spent. A failed one only delays that to the next sync.
         if let Err(error) = self.sync().await {
@@ -413,7 +476,9 @@ impl LiquidWallet {
         struct Status {
             confirmed: bool,
         }
-        let text = self.get_text(&format!("{}/tx/{txid}/status", self.chain.esplora_url)).await?;
+        let text = self
+            .get_text(&format!("{}/tx/{txid}/status", self.chain.esplora_url))
+            .await?;
         let status: Status = serde_json::from_str(&text).map_err(lwk_error)?;
         Ok(status.confirmed)
     }
@@ -446,7 +511,11 @@ impl LiquidWallet {
     }
 
     /// The transaction that spends `outpoint`, from the history of the lockup's address.
-    async fn spending_tx(&self, spec: &HtlcSpec, outpoint: OutPoint) -> Result<Option<Transaction>, NetworkError> {
+    async fn spending_tx(
+        &self,
+        spec: &HtlcSpec,
+        outpoint: OutPoint,
+    ) -> Result<Option<Transaction>, NetworkError> {
         #[derive(serde::Deserialize)]
         struct Vin {
             txid: Option<String>,
@@ -460,14 +529,19 @@ impl LiquidWallet {
         }
         let address = spec.lockup_address(self.chain.lwk.address_params())?;
         let url = format!("{}/address/{address}/txs", self.chain.esplora_url);
-        let entries: Vec<Entry> = serde_json::from_str(&self.get_text(&url).await?).map_err(lwk_error)?;
+        let entries: Vec<Entry> =
+            serde_json::from_str(&self.get_text(&url).await?).map_err(lwk_error)?;
         let lockup = outpoint.txid.to_string();
         let Some(spend) = entries.into_iter().find(|tx| {
-            tx.vin.iter().any(|vin| vin.txid.as_deref() == Some(&lockup) && vin.vout == Some(outpoint.vout))
+            tx.vin
+                .iter()
+                .any(|vin| vin.txid.as_deref() == Some(&lockup) && vin.vout == Some(outpoint.vout))
         }) else {
             return Ok(None);
         };
-        let hex = self.get_text(&format!("{}/tx/{}/hex", self.chain.esplora_url, spend.txid)).await?;
+        let hex = self
+            .get_text(&format!("{}/tx/{}/hex", self.chain.esplora_url, spend.txid))
+            .await?;
         let bytes = Vec::<u8>::from_hex(hex.trim()).map_err(lwk_error)?;
         Transaction::consensus_decode(&mut std::io::Cursor::new(&bytes))
             .map(Some)
@@ -495,7 +569,12 @@ impl LiquidWallet {
                 witness: Default::default(),
             },
             tx: None,
-            unblinded: TxOutSecrets::new(policy, AssetBlindingFactor::zero(), value_sat, ValueBlindingFactor::zero()),
+            unblinded: TxOutSecrets::new(
+                policy,
+                AssetBlindingFactor::zero(),
+                value_sat,
+                ValueBlindingFactor::zero(),
+            ),
             max_weight_to_satisfy: spec.max_weight_to_satisfy(preimage.is_some()),
         };
         let mut pset = {
@@ -515,11 +594,17 @@ impl LiquidWallet {
         let index = pset
             .inputs()
             .iter()
-            .position(|i| i.witness_utxo.as_ref().is_some_and(|o| o.script_pubkey == spec.lockup_script_pubkey))
+            .position(|i| {
+                i.witness_utxo
+                    .as_ref()
+                    .is_some_and(|o| o.script_pubkey == spec.lockup_script_pubkey)
+            })
             .ok_or_else(|| NetworkError::network("the HTLC input is missing"))?;
         let input = &mut pset.inputs_mut()[index];
         input.witness_script = Some(spec.witness_script.clone());
-        input.bip32_derivation.insert(self.claim_pk, (self.fingerprint, self.claim_path.clone()));
+        input
+            .bip32_derivation
+            .insert(self.claim_pk, (self.fingerprint, self.claim_path.clone()));
         if let Some(height) = cltv {
             input.sequence = Some(Sequence::from_consensus(NON_FINAL_SEQUENCE));
             pset.global.tx_data.fallback_locktime = Some(LockTime::from_consensus(height));
@@ -613,11 +698,18 @@ impl OutgoingHtlcs for LiquidWallet {
 impl HtlcFunder for LiquidWallet {
     async fn fund(&self, request: &HtlcRequest) -> Result<HtlcDescriptor, NetworkError> {
         let InvoiceTarget::Liquid { target: claim, .. } = &request.target else {
-            return Err(NetworkError::invalid("liquid HTLCs are locked to a full key"));
+            return Err(NetworkError::invalid(
+                "liquid HTLCs are locked to a full key",
+            ));
         };
         let sats = sats_for_msat(request.amount_msat);
         let refund_at = refund_locktime(self.tip_height().await?, request.expiry)?;
-        let spec = HtlcSpec::build(&request.payment_hash, btc_pubkey(claim)?, self.claim_pk, refund_at);
+        let spec = HtlcSpec::build(
+            &request.payment_hash,
+            btc_pubkey(claim)?,
+            self.claim_pk,
+            refund_at,
+        );
         let lockup = spec.lockup_address(self.chain.lwk.address_params())?;
 
         let spending = self.spending.lock().await;
@@ -631,14 +723,17 @@ impl HtlcFunder for LiquidWallet {
                 .fee_rate(Some(HTLC_FEE_RATE))
                 .finish()
                 .map_err(|e| match e {
-                    lwk_wollet::Error::InsufficientFunds { .. } => {
-                        NetworkError::invalid(format!("not enough L-BTC to lock {sats} sats with its fee"))
-                    }
+                    lwk_wollet::Error::InsufficientFunds { .. } => NetworkError::invalid(format!(
+                        "not enough L-BTC to lock {sats} sats with its fee"
+                    )),
                     e => lwk_error(e),
                 })?;
             // Receivers only trust lockups that cannot be replaced.
             for input in pset.inputs_mut() {
-                if input.sequence.is_some_and(|s| s.to_consensus_u32() < NON_FINAL_SEQUENCE) {
+                if input
+                    .sequence
+                    .is_some_and(|s| s.to_consensus_u32() < NON_FINAL_SEQUENCE)
+                {
                     input.sequence = Some(Sequence::from_consensus(NON_FINAL_SEQUENCE));
                 }
             }
@@ -652,16 +747,22 @@ impl HtlcFunder for LiquidWallet {
             .output
             .iter()
             .position(|o| o.script_pubkey == spec.lockup_script_pubkey)
-            .ok_or_else(|| NetworkError::network("the lockup output is missing"))? as u32;
+            .ok_or_else(|| NetworkError::network("the lockup output is missing"))?
+            as u32;
         let txid = self.broadcast(&tx).await?;
         drop(spending);
         self.record(txid, request.payment_hash, HtlcStep::Lockup);
-        tracing::info!("locked {sats} sats for {} until block {refund_at}: {txid}", request.payment_hash.short());
+        tracing::info!(
+            "locked {sats} sats for {} until block {refund_at}: {txid}",
+            request.payment_hash.short()
+        );
 
         // Return once the receiver can rely on the lockup unconfirmed.
         if self.chain.is_mainnet() {
             let span = tracing::Span::current();
-            if let Err(error) = cassis_liquid::wait_for_zeroconf_coverage(&span, &txid.to_string()).await {
+            if let Err(error) =
+                cassis_liquid::wait_for_zeroconf_coverage(&span, &txid.to_string()).await
+            {
                 tracing::warn!("lockup {txid} lacks 0-conf coverage: {error}");
             }
         } else {
@@ -686,7 +787,12 @@ impl HtlcReceiver for LiquidWallet {
     }
 
     /// The same key whatever the payment: nothing is set up per payment.
-    async fn incoming_target(&self, _: Bytes32, _: u64, _: u64) -> Result<InvoiceTarget, NetworkError> {
+    async fn incoming_target(
+        &self,
+        _: Bytes32,
+        _: u64,
+        _: u64,
+    ) -> Result<InvoiceTarget, NetworkError> {
         Ok(self.claim_target())
     }
 
@@ -696,12 +802,16 @@ impl HtlcReceiver for LiquidWallet {
 
     async fn verify_incoming(&self, htlc: &Htlc) -> Result<(), NetworkError> {
         if !htlc.descriptor.pays(&self.claim_target()) {
-            return Err(NetworkError::invalid("the HTLC is not addressed to this wallet"));
+            return Err(NetworkError::invalid(
+                "the HTLC is not addressed to this wallet",
+            ));
         }
         // The script is rebuilt from the payment hash, so a lockup paying it is bound to it.
         let (spec, outpoint) = HtlcSpec::of(htlc)?;
         if self.lockup_value(&spec, outpoint).await? < sats_for_msat(htlc.amount_msat) {
-            return Err(NetworkError::invalid("the lockup is worth less than the HTLC"));
+            return Err(NetworkError::invalid(
+                "the lockup is worth less than the HTLC",
+            ));
         }
         let tip = self.tip_height().await?;
         if u64::from(spec.refund_locktime) < min_refund_locktime(tip, htlc.expiry) {
@@ -728,7 +838,9 @@ impl HtlcReceiver for LiquidWallet {
             };
         }
         let value = self.lockup_value(&spec, outpoint).await?;
-        let txid = self.spend_htlc(&spec, outpoint, value, Some(preimage.0), None).await?;
+        let txid = self
+            .spend_htlc(&spec, outpoint, value, Some(preimage.0), None)
+            .await?;
         self.record(txid, htlc.payment_hash, HtlcStep::Claim);
         tracing::info!("claimed {}: {txid}", htlc.payment_hash.short());
         Ok(())
@@ -754,8 +866,7 @@ pub(crate) fn lockup_terms(htlc: &Htlc) -> Option<LockupTerms> {
 mod tests {
     use super::*;
 
-    const PHRASE: &str =
-        "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about";
+    const PHRASE: &str = "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about";
 
     fn chain() -> Chain {
         Chain {

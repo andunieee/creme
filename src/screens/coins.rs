@@ -1,11 +1,7 @@
 //! The coins of the wallet and the HTLCs it locked, as pills that wrap, each opening to what
 //! there is to know of it.
 
-use freya::{
-    icons::lucide,
-    prelude::*,
-    router::RouterContext,
-};
+use freya::{icons::lucide, prelude::*, router::RouterContext};
 
 use crate::{
     app::Route,
@@ -24,7 +20,11 @@ fn coin_pill(mark: Rect, text: String, note: Option<String>, open: bool, tint: C
         .cross_align(Alignment::center())
         .padding((7., 12., 7., 8.))
         .corner_radius(14.)
-        .background(if open { tint.with_a(46) } else { colors.surface_secondary })
+        .background(if open {
+            tint.with_a(46)
+        } else {
+            colors.surface_secondary
+        })
         .border(
             Border::new()
                 .fill(if open { tint } else { colors.border })
@@ -82,26 +82,37 @@ impl Component for CoinPills {
         let mut open = use_state(|| None::<String>);
         let engine = use_engine();
         let current = open.read().clone();
-        let details = self.coins.iter().find(|c| Some(&c.outpoint) == current.as_ref()).map(|c| {
-            let txid = c.outpoint.split(':').next().unwrap_or_default().to_owned();
-            card(vec![
-                kv_row("Amount", fmt::sats(c.amount_sat)),
-                kv_row(
-                    "State",
-                    match c.height {
-                        Some(height) => format!("Confirmed in block {}", fmt::group_thousands(height.into())),
-                        None => "Unconfirmed".to_owned(),
-                    },
-                ),
-                kv_row(
-                    "Came as",
-                    if c.change { format!("Change, address #{}", c.index) } else { format!("Payment, address #{}", c.index) },
-                ),
-                field("Address", c.address.clone()),
-                field("Outpoint", c.outpoint.clone()),
-                field("Explorer", engine.explorer_url(&txid)),
-            ])
-        });
+        let details = self
+            .coins
+            .iter()
+            .find(|c| Some(&c.outpoint) == current.as_ref())
+            .map(|c| {
+                let txid = c.outpoint.split(':').next().unwrap_or_default().to_owned();
+                card(vec![
+                    kv_row("Amount", fmt::sats(c.amount_sat)),
+                    kv_row(
+                        "State",
+                        match c.height {
+                            Some(height) => format!(
+                                "Confirmed in block {}",
+                                fmt::group_thousands(height.into())
+                            ),
+                            None => "Unconfirmed".to_owned(),
+                        },
+                    ),
+                    kv_row(
+                        "Came as",
+                        if c.change {
+                            format!("Change, address #{}", c.index)
+                        } else {
+                            format!("Payment, address #{}", c.index)
+                        },
+                    ),
+                    field("Address", c.address.clone()),
+                    field("Outpoint", c.outpoint.clone()),
+                    field("Explorer", engine.explorer_url(&txid)),
+                ])
+            });
 
         rect()
             .width(Size::fill())
@@ -129,7 +140,8 @@ impl Component for CoinPills {
                             )
                             .key(outpoint.clone())
                             .on_press(move |_| {
-                                let next = (open.read().as_ref() != Some(&outpoint)).then(|| outpoint.clone());
+                                let next = (open.read().as_ref() != Some(&outpoint))
+                                    .then(|| outpoint.clone());
                                 open.set(next);
                             })
                             .into_element()
@@ -157,29 +169,36 @@ impl Component for LockedPills {
         let selected_tx = use_consume::<SelectedTx>().0;
         let current = open.read().clone();
         let link = self.link;
-        let details = self.htlcs.iter().find(|h| Some(&h.lockup) == current.as_ref()).map(|h| {
-            let hash = h.payment_hash.clone();
-            rect()
-                .width(Size::fill())
-                .spacing(8.)
-                .child(card(vec![
-                    kv_row("Amount", fmt::sats(h.amount_sat)),
-                    kv_row("Network", h.network.clone()),
-                    kv_row("Refundable from", format!("block {}", fmt::group_thousands(h.refund_height.into()))),
-                    kv_row("About", fmt::relative_and_when(h.refundable_at)),
-                    field("Payment hash", h.payment_hash.clone()),
-                    field("Lockup", h.lockup.clone()),
-                ]))
-                .maybe(link, |el| {
-                    el.child(wide_button("Open the payment").outline().on_press({
-                        let mut selected_tx = selected_tx;
-                        move |_| {
-                            selected_tx.set(Some(hash.clone()));
-                            let _ = RouterContext::get().push(Route::Transaction);
-                        }
-                    }))
-                })
-        });
+        let details = self
+            .htlcs
+            .iter()
+            .find(|h| Some(&h.lockup) == current.as_ref())
+            .map(|h| {
+                let hash = h.payment_hash.clone();
+                rect()
+                    .width(Size::fill())
+                    .spacing(8.)
+                    .child(card(vec![
+                        kv_row("Amount", fmt::sats(h.amount_sat)),
+                        kv_row("Network", h.network.clone()),
+                        kv_row(
+                            "Refundable from",
+                            format!("block {}", fmt::group_thousands(h.refund_height.into())),
+                        ),
+                        kv_row("About", fmt::relative_and_when(h.refundable_at)),
+                        field("Payment hash", h.payment_hash.clone()),
+                        field("Lockup", h.lockup.clone()),
+                    ]))
+                    .maybe(link, |el| {
+                        el.child(wide_button("Open the payment").outline().on_press({
+                            let mut selected_tx = selected_tx;
+                            move |_| {
+                                selected_tx.set(Some(hash.clone()));
+                                let _ = RouterContext::get().push(Route::Transaction);
+                            }
+                        }))
+                    })
+            });
 
         rect()
             .width(Size::fill())
@@ -199,7 +218,8 @@ impl Component for LockedPills {
                         )
                         .key(lockup.clone())
                         .on_press(move |_| {
-                            let next = (open.read().as_ref() != Some(&lockup)).then(|| lockup.clone());
+                            let next =
+                                (open.read().as_ref() != Some(&lockup)).then(|| lockup.clone());
                             open.set(next);
                         })
                         .into_element()

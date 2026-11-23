@@ -1,28 +1,11 @@
-use freya::{
-    clipboard::Clipboard,
-    icons::lucide,
-    prelude::*,
-    router::RouterContext,
-};
+use freya::{clipboard::Clipboard, icons::lucide, prelude::*, router::RouterContext};
 
 use crate::{
     app::Route,
     fmt,
-    scan::{
-        VIEWFINDER,
-        Viewfinder,
-    },
-    screens::{
-        PayCard,
-        Sheet,
-        message_card,
-        sheet_card,
-    },
-    state::{
-        FlowRequest,
-        PendingFlow,
-        PendingSend,
-    },
+    scan::{VIEWFINDER, Viewfinder},
+    screens::{PayCard, Sheet, message_card, sheet_card},
+    state::{FlowRequest, PendingFlow, PendingSend},
     ui::*,
 };
 
@@ -82,7 +65,9 @@ impl Component for PayScreen {
                 } else {
                     spawn(async move {
                         let resolved = engine
-                            .run(async move { freya_cop::resolve(&text).await.map_err(|e| e.to_string()) })
+                            .run(async move {
+                                freya_cop::resolve(&text).await.map_err(|e| e.to_string())
+                            })
                             .await;
                         match resolved {
                             Ok(uri) => {
@@ -120,7 +105,11 @@ impl Component for PayScreen {
                 let _ = refresh();
                 let engine = engine.clone();
                 async move {
-                    let mut flows = engine.db().cop_sessions().all().map_err(|e| e.to_string())?;
+                    let mut flows = engine
+                        .db()
+                        .cop_sessions()
+                        .all()
+                        .map_err(|e| e.to_string())?;
                     flows.sort_by_key(|f| std::cmp::Reverse(f.last_opened));
                     flows.truncate(8);
                     Ok::<_, String>(flows)
@@ -135,7 +124,10 @@ impl Component for PayScreen {
                 .filter_map(|flow| {
                     let uri = freya_cop::CopUri::parse(&flow.uri).ok()?;
                     let session = flow.id.0.clone();
-                    let title = flow.name.clone().unwrap_or_else(|| fmt::short(&uri.endpoint));
+                    let title = flow
+                        .name
+                        .clone()
+                        .unwrap_or_else(|| fmt::short(&uri.endpoint));
                     Some(
                         rect()
                             .key(session.clone())
@@ -153,7 +145,12 @@ impl Component for PayScreen {
                                 }));
                                 let _ = RouterContext::get().push(Route::Order);
                             })
-                            .child(icon_badge(lucide::store(), 38., CASSIS_BRIGHT, CASSIS_BRIGHT.with_a(32)))
+                            .child(icon_badge(
+                                lucide::store(),
+                                38.,
+                                CASSIS_BRIGHT,
+                                CASSIS_BRIGHT.with_a(32),
+                            ))
                             .child(
                                 rect()
                                     .width(Size::flex(1.))
@@ -247,7 +244,10 @@ impl Component for PayScreen {
                     )
                     .maybe_child(message.read().clone().map(|e| notice(e, NEGATIVE)))
                     .maybe(!recent_rows.is_empty(), |el| {
-                        el.child(section("Recent orders", rect().width(Size::fill()).children(recent_rows)))
+                        el.child(section(
+                            "Recent orders",
+                            rect().width(Size::fill()).children(recent_rows),
+                        ))
                     }),
             )
             .maybe_child(sheet.read().clone().map(|s| match s {
