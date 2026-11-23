@@ -1,0 +1,271 @@
+//! Everything the wallet does, without a UI: the Liquid wallet, the Cassis node that pays and
+//! receives invoices with it, and the database under both.
+//!
+//! The UI calls [`Engine`] methods from its own executor; the work runs on the engine's tokio
+//! runtime (LWK's esplora client, iroh and reqwest need one) through [`Engine::run`].
+
+mod cassis;
+mod coins;
+mod invoice;
+mod liquid;
+mod portal;
+pub mod store;
+mod transactions;
+mod uri;
+
+use std::{
+    collections::HashMap,
+    future::Future,
+    path::{Path, PathBuf},
+    sync::{Arc, Mutex, MutexGuard},
+    time::Duration,
+};
+
+use cassis_wallet::{Home, Node, NodeConfig};
+use liquid::LiquidWallet;
+use store::Db;
+
+pub use cassis::{DEFAULT_RELAYS, PaymentNotes, PaymentOffer, normalize_relay};
+pub use coins::{CoinView, LockedHtlcView, WalletCoins};
+pub use liquid::{Chain, SendAmount, SendPreview};
+pub use portal::ReceiveLink;
+pub use transactions::{TxDetail, TxKind, TxStatus, TxView};
+pub use uri::PaymentRequest;
+
+/// A handle to the wallet. Cheap to clone.
+#[derive(Clone)]
+pub struct Engine(Arc<Inner>);
+
+struct Inner {
+    /// Not dropped in place: a runtime cannot be dropped from inside an async context.
+    runtime: std::mem::ManuallyDrop<tokio::runtime::Runtime>,
+    dir: PathBuf,
+    db: Arc<Db>,
+    seed: [u8; 64],
+    home: Mutex<Home>,
+    node: Node,
+    wallet: Arc<LiquidWallet>,
+    /// The endpoint of the payment portal, once bound, see [`portal`].
+    portal: tokio::sync::OnceCell<iroh::Endpoint>,
+    /// The invoices the portal issued for each link of the receive screen, by its request.
+    link_invoices: Mutex<HashMap<String, Vec<portal::LinkInvoice>>>,
+    /// The last error syncing with the chain, until a sync works.
+    sync_error: Mutex<Option<String>>,
+    /// Told when the wallet changed on its own, see [`Engine::changes`].
+    changes: (async_channel::Sender<()>, async_channel::Receiver<()>),
+}
+
+impl Inner {
+    fn link_invoices(&self) -> MutexGuard<'_, HashMap<String, Vec<portal::LinkInvoice>>> {
+        self.link_invoices.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn sync_error(&self) -> MutexGuard<'_, Option<String>> {
+        self.sync_error.lock().unwrap_or_else(|e| e.into_inner())
+    }
+}
+
+impl Drop for Inner {
+    fn drop(&mut self) {
+        // SAFETY: taken once, here, and the field is never used again.
+        unsafe { std::mem::ManuallyDrop::take(&mut self.runtime) }.shutdown_background();
+    }
+}
+
+impl PartialEq for Engine {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+impl Engine {
+    /// Open the wallet of `chain` in `dir`, creating it (with a new recovery phrase) on first use.
+    pub fn start(dir: &Path, chain: Chain) -> Result<Self, String> {
+        std::fs::create_dir_all(dir).map_err(|e| format!("create {}: {e}", dir.display()))?;
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .enable_all()
+            .worker_threads(2)
+            .thread_name("creme")
+            .build()
+            .map_err(|e| format!("start the runtime: {e}"))?;
+
+        let db = store::open(&dir.join("creme.redb"))?;
+        // The node's keys and the wallet's coins come from the same phrase.
+        let home = Home::open(Some(dir.join("cassis")))?;
+        let phrase = home.config.mnemonic.clone();
+        let seed = bip39::Mnemonic::parse(&phrase)
+            .map_err(|e| format!("recovery phrase: {e}"))?
+            .to_seed("");
+        let wallet = Arc::new(LiquidWallet::open(chain.clone(), &phrase, &dir.join("liquid"), db.clone())?);
+        let node = runtime.block_on(Node::start(
+            NodeConfig {
+                keys: home.keys.clone(),
+                db: home.db.clone(),
+                span: tracing::info_span!("creme"),
+                serve: true,
+            },
+            Vec::new(),
+        ))?;
+        node.set_funder(chain.id.clone(), wallet.clone());
+        node.set_receiver(chain.id.clone(), wallet.clone());
+
+        let engine = Self(Arc::new(Inner {
+            runtime: std::mem::ManuallyDrop::new(runtime),
+            dir: dir.to_path_buf(),
+            db,
+            seed,
+            home: Mutex::new(home),
+            node,
+            wallet,
+            portal: tokio::sync::OnceCell::new(),
+            link_invoices: Mutex::default(),
+            sync_error: Mutex::default(),
+            // One is enough: what changed is read again whole.
+            changes: async_channel::bounded(1),
+        }));
+        engine.0.node.set_preimage_releaser(invoice::releaser(&engine.0));
+        engine.0.runtime.spawn(engine.clone().open_portal());
+        engine.spawn_upkeep();
+        Ok(engine)
+    }
+
+    pub fn db(&self) -> &Arc<Db> {
+        &self.0.db
+    }
+
+    pub fn data_dir(&self) -> &Path {
+        &self.0.dir
+    }
+
+    pub fn chain(&self) -> &Chain {
+        &self.0.wallet.chain
+    }
+
+    /// The twelve words that recover the wallet.
+    pub fn recovery_phrase(&self) -> String {
+        self.0.home.lock().unwrap_or_else(|e| e.into_inner()).config.mnemonic.clone()
+    }
+
+    /// What `text` asks to be paid, if it is a Liquid address or payment link: see [`uri::parse`].
+    pub fn payment_request(&self, text: &str) -> Option<Result<PaymentRequest, String>> {
+        uri::parse(text, self.chain())
+    }
+
+    /// The wallet's identity on Cassis: the iroh key payers reach it by.
+    pub fn node_id(&self) -> String {
+        self.0.node.iroh_peer_id()
+    }
+
+    /// The runtime, for what needs one of its own (the order flows).
+    pub fn handle(&self) -> tokio::runtime::Handle {
+        self.0.runtime.handle().clone()
+    }
+
+    /// Run `future` on the engine's runtime. The returned future can be awaited from any
+    /// executor, and the work goes on if it is dropped.
+    pub async fn run<T: Send + 'static>(
+        &self,
+        future: impl Future<Output = Result<T, String>> + Send + 'static,
+    ) -> Result<T, String> {
+        self.0
+            .runtime
+            .spawn(future)
+            .await
+            .map_err(|e| format!("the task failed: {e}"))?
+    }
+
+    #[cfg(test)]
+    fn run_blocking<T>(&self, future: impl Future<Output = T>) -> T {
+        self.0.runtime.block_on(future)
+    }
+
+    /// A message each time the wallet changes on its own, as when a sync finds a payment no
+    /// screen waited on: what is shown should be read again.
+    pub fn changes(&self) -> async_channel::Receiver<()> {
+        self.0.changes.1.clone()
+    }
+
+    fn changed(&self) {
+        let _ = self.0.changes.0.try_send(());
+    }
+
+    /// Bring the wallet up to the chain now, as the screens ask when pulled. Tells
+    /// [`Engine::changes`] when something changed.
+    pub async fn sync(&self) -> Result<(), String> {
+        let engine = self.clone();
+        self.run(async move { engine.sync_now().await }).await
+    }
+
+    async fn sync_now(&self) -> Result<(), String> {
+        let before = (self.0.wallet.balance_sat(), self.0.wallet.synced_height());
+        let outcome = self.0.wallet.sync().await;
+        let failed = outcome.as_ref().err().cloned();
+        let error_changed = {
+            let mut error = self.0.sync_error();
+            let changed = *error != failed;
+            *error = failed;
+            changed
+        };
+        let after = (self.0.wallet.balance_sat(), self.0.wallet.synced_height());
+        if before != after || error_changed {
+            self.changed();
+        }
+        outcome
+    }
+
+    /// Why the last sync failed, if it did.
+    pub fn sync_error(&self) -> Option<String> {
+        self.0.sync_error().clone()
+    }
+
+    /// Housekeeping while the app is open: the chain synced every half minute, Cassis payments
+    /// settling.
+    fn spawn_upkeep(&self) {
+        let engine = self.clone();
+        self.0.runtime.spawn(async move {
+            loop {
+                if let Err(error) = engine.sync_now().await {
+                    tracing::warn!("{error}");
+                }
+                tokio::time::sleep(Duration::from_secs(30)).await;
+            }
+        });
+        let engine = self.clone();
+        self.0.runtime.spawn(async move {
+            loop {
+                if engine.reconcile_cassis().await {
+                    engine.changed();
+                }
+                tokio::time::sleep(Duration::from_secs(5)).await;
+            }
+        });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn testnet() -> Chain {
+        Chain {
+            id: cassis_core::NetworkId("liquid::testnet".into()),
+            lwk: lwk_wollet::Network::TestnetLiquid,
+            esplora_url: cassis_networks::liquid::TESTNET_ESPLORA_URL.into(),
+        }
+    }
+
+    /// A fresh wallet syncs against the public testnet esplora and shows an address. Run with
+    /// `cargo test --lib -- --ignored --nocapture engine_smoke`.
+    #[test]
+    #[ignore = "needs the network"]
+    fn engine_smoke() {
+        let dir = std::env::temp_dir().join(format!("creme-smoke-{}", store::unix_now()));
+        let engine = Engine::start(&dir, testnet()).expect("start");
+        engine.run_blocking(engine.sync()).expect("sync");
+        let (address, index) = engine.run_blocking(engine.address()).expect("address");
+        println!("fund {address} (#{index})");
+        assert!(address.starts_with("tlq1"));
+        assert_eq!(engine.run_blocking(engine.balance()).unwrap(), 0);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+}

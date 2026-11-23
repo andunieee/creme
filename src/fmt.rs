@@ -1,0 +1,127 @@
+//! Numbers and dates, as the screens show them.
+
+pub fn group_thousands(n: u64) -> String {
+    let digits = n.to_string();
+    let mut out = String::new();
+    for (i, c) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i) % 3 == 0 {
+            out.push(',');
+        }
+        out.push(c);
+    }
+    out
+}
+
+pub fn sats(n: u64) -> String {
+    format!("{} sat", group_thousands(n))
+}
+
+pub fn signed_sats(n: u64, incoming: bool) -> String {
+    format!("{}{}", if incoming { "+" } else { "-" }, sats(n))
+}
+
+/// `2026-11-16 14:03`, in UTC.
+pub fn when(unix: u64) -> String {
+    let days = (unix / 86_400) as i64;
+    let secs = unix % 86_400;
+    // Civil date from days since 1970-01-01 (Howard Hinnant's algorithm).
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = yoe + era * 400 + i64::from(month <= 2);
+    format!(
+        "{year}-{month:02}-{day:02} {:02}:{:02}",
+        secs / 3600,
+        secs % 3600 / 60
+    )
+}
+
+/// `5 minutes ago`, `in 3 hours`; the date of [`when`] for what is more than a week past.
+pub fn relative(unix: u64) -> String {
+    relative_to(unix, now())
+}
+
+/// Both: `5 minutes ago · 2026-11-16 14:03`.
+pub fn relative_and_when(unix: u64) -> String {
+    let relative = relative(unix);
+    let absolute = when(unix);
+    if relative == absolute {
+        absolute
+    } else {
+        format!("{relative} · {absolute}")
+    }
+}
+
+fn now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
+}
+
+const MINUTE: u64 = 60;
+const HOUR: u64 = 60 * MINUTE;
+const DAY: u64 = 24 * HOUR;
+const WEEK: u64 = 7 * DAY;
+
+fn relative_to(unix: u64, now: u64) -> String {
+    let past = unix <= now;
+    let distance = now.abs_diff(unix);
+    if past && distance > WEEK {
+        return when(unix);
+    }
+    if distance < MINUTE {
+        return if past { "just now" } else { "in a moment" }.to_owned();
+    }
+    let (n, unit) = match distance {
+        d if d < HOUR => (d / MINUTE, "minute"),
+        d if d < DAY => (d / HOUR, "hour"),
+        d => (d / DAY, "day"),
+    };
+    let plural = if n == 1 { "" } else { "s" };
+    if past {
+        format!("{n} {unit}{plural} ago")
+    } else {
+        format!("in {n} {unit}{plural}")
+    }
+}
+
+/// `5f1c9d0a…2e1f0a9b`.
+pub fn short(text: &str) -> String {
+    if text.chars().count() <= 20 {
+        return text.to_owned();
+    }
+    let head: String = text.chars().take(10).collect();
+    let tail: String = text.chars().rev().take(8).collect::<Vec<_>>().into_iter().rev().collect();
+    format!("{head}…{tail}")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn formats() {
+        assert_eq!(group_thousands(1_234_567), "1,234,567");
+        assert_eq!(group_thousands(12), "12");
+        assert_eq!(when(0), "1970-01-01 00:00");
+        assert_eq!(when(1_793_875_200), "2026-11-05 10:40");
+    }
+
+    #[test]
+    fn relative_dates() {
+        let now = 1_793_875_200;
+        assert_eq!(relative_to(now - 20, now), "just now");
+        assert_eq!(relative_to(now - 60, now), "1 minute ago");
+        assert_eq!(relative_to(now - 5 * MINUTE - 30, now), "5 minutes ago");
+        assert_eq!(relative_to(now + 3 * HOUR + 59, now), "in 3 hours");
+        assert_eq!(relative_to(now - 2 * DAY, now), "2 days ago");
+        assert_eq!(relative_to(now - WEEK, now), "7 days ago");
+        assert_eq!(relative_to(now - WEEK - 1, now), when(now - WEEK - 1));
+        assert_eq!(relative_to(now + 10 * DAY, now), "in 10 days");
+    }
+}

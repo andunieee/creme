@@ -1,0 +1,65 @@
+[package]
+name = "creme"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+freya = { version = "0.6.0-alpha.1", features = [
+  "router",
+  "material-design",
+  "icons-lucide",
+  "engine",
+] }
+freya-winit = "0.6.0-alpha.1"
+qrcode = { version = "0.14", default-features = false, features = ["svg"] }
+getrandom = "0.3"
+async-io = "2"
+async-channel = "2"
+async-trait = "0.1"
+log = "0.4"
+freya-hypereffect = { path = "../freya-hypereffect" }
+freya-cop = "0.1.0"
+iroh = "1.0.3"
+hypereffect = { path = "../hypereffect/rust/hypereffect" }
+cassis-core = { path = "../cassis/cassis-core" }
+cassis-networks = { path = "../cassis/cassis-networks", features = ["liquid"] }
+cassis-wallet = { path = "../cassis/cassis-wallet", default-features = false }
+lwk_common = "0.19"
+lwk_signer = "0.19"
+lwk_wollet = { version = "0.19", default-features = false, features = ["esplora"] }
+orangedb = "0.3.0"
+tokio = { version = "1", features = ["rt-multi-thread", "sync", "time", "macros"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+bip39 = "2.2.2"
+lowercase-hex = "0.1"
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+tracing = "0.1"
+
+[target.'cfg(not(target_os = "android"))'.dependencies]
+env_logger = "0.11"
+
+[target.'cfg(target_os = "android")'.dependencies]
+android_logger = "0.15"
+jni = "0.22"
+rqrr = { version = "0.11", default-features = false }
+winit = { version = "0.30.12", features = ["android-native-activity", "rwh_06"] }
+
+[dev-dependencies]
+rqrr = { version = "0.11", default-features = false }
+
+[lib]
+name = "creme"
+path = "src/lib.rs"
+crate-type = ["cdylib", "rlib"]
+
+[[bin]]
+name = "creme"
+path = "src/main.rs"
+
+# freya-cop from crates.io must share the local hypereffect
+[patch.crates-io]
+freya-hypereffect = { path = "../freya-hypereffect" }
+freya-cop = { path = "../freya-cop" }
+hypereffect = { path = "../hypereffect/rust/hypereffect" }

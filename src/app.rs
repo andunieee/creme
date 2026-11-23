@@ -1,0 +1,362 @@
+use freya::{
+    icons::lucide,
+    prelude::*,
+    router::*,
+};
+
+use crate::{
+    engine::{
+        Chain,
+        Engine,
+    },
+    screens::*,
+    state::{
+        PendingFlow,
+        PendingSend,
+        Refresh,
+        SelectedTx,
+    },
+    ui::*,
+};
+
+/// Room under the dock. On Android the system bar insets are applied as padding on the root
+/// element, so less is needed.
+const BOTTOM_INSET: f32 = if cfg!(target_os = "android") { 6. } else { 14. };
+
+/// The window width from which the dock becomes a sidebar.
+const SIDEBAR_FROM: f32 = 720.;
+const SIDEBAR_WIDTH: f32 = 220.;
+/// The widest the screens get.
+const CONTENT_WIDTH: f32 = 680.;
+
+pub fn wallet_theme(dark: bool) -> Theme {
+    let mut theme = if dark { dark_theme() } else { light_theme() };
+    theme.name = if dark { "dark" } else { "light" };
+    theme.colors = if dark {
+        ColorsSheet {
+            primary: ACCENT,
+            secondary: CASSIS,
+            tertiary: CASSIS_BRIGHT,
+            background: Color::from_rgb(17, 7, 21),
+            surface_primary: Color::from_rgb(62, 30, 72),
+            surface_secondary: Color::from_rgb(34, 15, 42),
+            surface_tertiary: Color::from_rgb(26, 11, 32),
+            border: Color::from_rgb(58, 30, 68),
+            text_secondary: Color::from_rgb(178, 156, 188),
+            text_highlight: ACCENT,
+            ..DARK_COLORS
+        }
+    } else {
+        ColorsSheet {
+            primary: ACCENT,
+            secondary: CASSIS,
+            tertiary: CASSIS_BRIGHT,
+            background: Color::from_rgb(247, 242, 249),
+            surface_primary: Color::from_rgb(226, 210, 233),
+            surface_secondary: Color::WHITE,
+            surface_tertiary: Color::from_rgb(238, 228, 243),
+            border: Color::from_rgb(229, 216, 236),
+            text_secondary: Color::from_rgb(108, 84, 120),
+            text_highlight: ACCENT,
+            ..LIGHT_COLORS
+        }
+    };
+    theme
+}
+
+/// Where the wallet keeps its files: a folder per network, each with its own recovery phrase.
+fn data_dir(chain: &Chain) -> std::path::PathBuf {
+    let base = base_dir();
+    if chain.is_mainnet() { base } else { base.join("testnet") }
+}
+
+#[cfg(target_os = "android")]
+fn base_dir() -> std::path::PathBuf {
+    use freya::prelude::GlobalContexts;
+    use winit::platform::android::activity::AndroidApp;
+    GlobalContexts::get()
+        .try_get_context::<AndroidApp>()
+        .and_then(|app| app.internal_data_path())
+        .unwrap_or_else(|| std::path::PathBuf::from("creme-data"))
+}
+
+#[cfg(not(target_os = "android"))]
+fn base_dir() -> std::path::PathBuf {
+    std::env::var_os("CREME_HOME")
+        .map(Into::into)
+        .or_else(|| std::env::var_os("XDG_DATA_HOME").map(|d| std::path::PathBuf::from(d).join("creme")))
+        .or_else(|| std::env::var_os("HOME").map(|d| std::path::PathBuf::from(d).join(".local/share/creme")))
+        .unwrap_or_else(|| std::path::PathBuf::from("creme-data"))
+}
+
+pub fn app() -> impl IntoElement {
+    use_init_theme(|| wallet_theme(true));
+    let selected_tx = use_state(|| None::<String>);
+    use_provide_context(move || SelectedTx(selected_tx));
+    let flow = use_state(|| None);
+    use_provide_context(move || PendingFlow(flow));
+    let send = use_state(|| None);
+    use_provide_context(move || PendingSend(send));
+    let refresh = use_state(|| 0u64);
+    use_provide_context(move || Refresh(refresh));
+
+    // Opening the wallet takes the database and the node; it happens once, with the first frame.
+    let engine = use_hook(|| Chain::from_env().and_then(|chain| Engine::start(&data_dir(&chain), chain)));
+    match engine {
+        Ok(engine) => {
+            let changes = engine.changes();
+            use_provide_context(move || engine.clone());
+            // What the wallet did on its own, like a sync finding a payment, shows.
+            use_hook(move || {
+                spawn(async move {
+                    while changes.recv().await.is_ok() {
+                        bump(refresh);
+                    }
+                })
+            });
+            Router::<Route>::new(RouterConfig::default).into_element()
+        }
+        Err(error) => rect()
+            .expanded()
+            .theme_background()
+            .padding(24.)
+            .spacing(20.)
+            .center()
+            .child(logo(96.))
+            .child(notice(format!("The wallet could not start: {error}"), NEGATIVE))
+            .into_element(),
+    }
+}
+
+#[derive(Routable, Clone, PartialEq)]
+#[rustfmt::skip]
+pub enum Route {
+    #[layout(Shell)]
+        #[route("/", WalletScreen)]
+        Wallet,
+        #[route("/send", SendScreen)]
+        Send,
+        #[route("/receive", ReceiveScreen)]
+        Receive,
+        #[route("/scan", PayScreen)]
+        Pay,
+        #[route("/order", OrderScreen)]
+        Order,
+        #[route("/activity", TransactionsScreen)]
+        Transactions,
+        #[route("/transaction", TransactionScreen)]
+        Transaction,
+        #[route("/settings", SettingsScreen)]
+        Settings,
+}
+
+impl Route {
+    /// The tab a screen belongs to.
+    fn tab(&self) -> Route {
+        match self {
+            Route::Send => Route::Wallet,
+            Route::Order => Route::Pay,
+            Route::Transaction => Route::Transactions,
+            other => other.clone(),
+        }
+    }
+}
+
+/// Go to a tab, unless there already.
+pub fn go(route: Route) {
+    if RouterContext::get().current::<Route>() != route {
+        let _ = RouterContext::get().replace(route);
+    }
+}
+
+#[derive(PartialEq)]
+struct Shell;
+
+impl Component for Shell {
+    fn render(&self) -> impl IntoElement {
+        let colors = palette();
+        let insets = crate::insets::use_insets();
+        let mut width = use_state(|| 0f32);
+        let wide = width() >= SIDEBAR_FROM;
+
+        // On wide windows the screens keep a readable width, centered.
+        let outlet = rect()
+            .key("outlet")
+            .width(if wide { Size::flex(1.) } else { Size::fill() })
+            .height(if wide { Size::fill() } else { Size::flex(1.) })
+            .cross_align(Alignment::center())
+            .child(
+                rect()
+                    .width(Size::fill())
+                    .max_width(Size::px(CONTENT_WIDTH))
+                    .height(Size::fill())
+                    .child(Outlet::<Route>::new()),
+            );
+
+        let root = rect()
+            .native_router()
+            .expanded()
+            .content(Content::flex())
+            .theme_background()
+            .theme_color()
+            .padding((insets.top, insets.right, insets.bottom, insets.left))
+            .on_sized(move |e: Event<SizedEventData>| width.set_if_modified(e.area.width()));
+        if wide {
+            let sidebar = rect()
+                .key("nav")
+                .width(Size::px(SIDEBAR_WIDTH))
+                .height(Size::fill())
+                .padding((20., 14., 20., 14.))
+                .spacing(4.)
+                .background(colors.surface_tertiary)
+                .border(
+                    Border::new()
+                        .fill(colors.border)
+                        .width(BorderWidth {
+                            right: 1.,
+                            ..Default::default()
+                        })
+                        .alignment(BorderAlignment::Inner),
+                )
+                .child(
+                    rect()
+                        .horizontal()
+                        .spacing(10.)
+                        .cross_align(Alignment::center())
+                        .margin((0., 6., 22., 6.))
+                        .child(logo(40.))
+                        .child(label().font_size(24.).font_weight(FontWeight::EXTRA_BOLD).text("Crème")),
+                )
+                .child(SideTab::new(Route::Wallet, "Wallet", lucide::wallet))
+                .child(SideTab::new(Route::Pay, "Scan & pay", lucide::scan_line))
+                .child(SideTab::new(Route::Receive, "Receive", lucide::arrow_down_left))
+                .child(SideTab::new(Route::Transactions, "Activity", lucide::list))
+                .child(SideTab::new(Route::Settings, "Settings", lucide::settings));
+            root.horizontal().child(sidebar).child(outlet)
+        } else {
+            root.child(outlet).child(Dock.into_element())
+        }
+    }
+}
+
+/// The dock at the bottom of narrow windows: four tabs around a raised scan button.
+#[derive(PartialEq)]
+struct Dock;
+
+impl Component for Dock {
+    fn render(&self) -> impl IntoElement {
+        let colors = palette();
+        let current = use_route::<Route>().tab();
+        let scanning = current == Route::Pay;
+        let tab = |route: Route, glyph: fn() -> Bytes| {
+            let active = current == route;
+            rect()
+                .width(Size::flex(1.))
+                .height(Size::fill())
+                .center()
+                .spacing(5.)
+                .cursor(CursorIcon::Pointer)
+                .on_press(move |_| go(route.clone()))
+                .child(icon(glyph(), 23., if active { ACCENT } else { colors.text_secondary }))
+                .child(
+                    rect()
+                        .width(Size::px(if active { 16. } else { 0. }))
+                        .height(Size::px(3.))
+                        .corner_radius(2.)
+                        .background(ACCENT),
+                )
+                .into_element()
+        };
+        rect()
+            .key("nav")
+            .width(Size::fill())
+            .padding((6., 14., BOTTOM_INSET, 14.))
+            .child(
+                rect()
+                    .horizontal()
+                    .width(Size::fill())
+                    .height(Size::px(64.))
+                    .content(Content::flex())
+                    .cross_align(Alignment::center())
+                    .padding((0., 6.))
+                    .corner_radius(32.)
+                    .background(colors.surface_secondary)
+                    .border(
+                        Border::new()
+                            .fill(colors.border)
+                            .width(1.)
+                            .alignment(BorderAlignment::Inner),
+                    )
+                    .shadow(float_shadow())
+                    .child(tab(Route::Wallet, lucide::wallet))
+                    .child(tab(Route::Transactions, lucide::list))
+                    .child(
+                        rect()
+                            .width(Size::flex(1.))
+                            .center()
+                            .child(
+                                rect()
+                                    .width(Size::px(54.))
+                                    .height(Size::px(54.))
+                                    .corner_radius(27.)
+                                    .center()
+                                    .background(if scanning {
+                                        Fill::from(ACCENT)
+                                    } else {
+                                        Fill::from(cassis_gradient(135.))
+                                    })
+                                    .shadow(Shadow::new().y(4.).blur(14.).color(ACCENT.with_a(90)))
+                                    .cursor(CursorIcon::Pointer)
+                                    .on_press(|_| go(Route::Pay))
+                                    .child(icon(lucide::scan_line(), 26., Color::WHITE)),
+                            ),
+                    )
+                    .child(tab(Route::Receive, lucide::arrow_down_left))
+                    .child(tab(Route::Settings, lucide::settings)),
+            )
+    }
+}
+
+#[derive(PartialEq)]
+struct SideTab {
+    route: Route,
+    label: &'static str,
+    icon: Bytes,
+}
+
+impl SideTab {
+    fn new(route: Route, label: &'static str, icon: fn() -> Bytes) -> Self {
+        Self {
+            route,
+            label,
+            icon: icon(),
+        }
+    }
+}
+
+impl Component for SideTab {
+    fn render(&self) -> impl IntoElement {
+        let colors = palette();
+        let active = use_route::<Route>().tab() == self.route;
+        let color = if active { ACCENT } else { colors.text_secondary };
+        let route = self.route.clone();
+        rect()
+            .horizontal()
+            .width(Size::fill())
+            .padding((11., 12.))
+            .spacing(12.)
+            .cross_align(Alignment::center())
+            .corner_radius(14.)
+            .maybe(active, |el| el.background(ACCENT.with_a(30)))
+            .cursor(CursorIcon::Pointer)
+            .on_press(move |_| go(route.clone()))
+            .child(icon(self.icon.clone(), 20., color))
+            .child(
+                label()
+                    .font_size(15.)
+                    .font_weight(if active { FontWeight::BOLD } else { FontWeight::NORMAL })
+                    .color(if active { colors.text_primary } else { colors.text_secondary })
+                    .text(self.label),
+            )
+    }
+}

@@ -1,0 +1,724 @@
+use freya::{
+    clipboard::Clipboard,
+    icons::lucide,
+    prelude::*,
+    router::RouterContext,
+};
+use qrcode::{
+    QrCode,
+    render::svg,
+};
+
+use crate::{
+    app::Route,
+    engine::{
+        Engine,
+        TxKind,
+        TxStatus,
+        TxView,
+    },
+    fmt,
+    state::{
+        Refresh,
+        SelectedTx,
+    },
+};
+
+/// Liquid's teal: what can be pressed, and money coming in.
+pub const ACCENT: Color = Color::from_rgb(20, 184, 166);
+/// A lighter teal, on the cassis gradients.
+pub const ACCENT_LIGHT: Color = Color::from_rgb(94, 234, 212);
+/// The purple of crème de cassis, deep and bright.
+pub const CASSIS_DEEP: Color = Color::from_rgb(58, 11, 66);
+pub const CASSIS: Color = Color::from_rgb(122, 31, 120);
+pub const CASSIS_BRIGHT: Color = Color::from_rgb(194, 123, 203);
+pub const POSITIVE: Color = ACCENT;
+pub const NEGATIVE: Color = Color::from_rgb(255, 107, 129);
+/// Money that left: told apart from [`NEGATIVE`], which is for what failed.
+pub const OUTGOING: Color = CASSIS_BRIGHT;
+/// What is not final yet.
+pub const PENDING: Color = Color::from_rgb(244, 183, 92);
+
+/// The logo: a bottle of crème de cassis whose liqueur makes a Liquid wave.
+pub const LOGO: &[u8] = include_bytes!("../assets/logo.svg");
+
+pub fn palette() -> ColorsSheet {
+    get_theme_or_default().read().colors.clone()
+}
+
+pub fn use_engine() -> Engine {
+    use_consume::<Engine>()
+}
+
+pub fn use_refresh() -> State<u64> {
+    use_consume::<Refresh>().0
+}
+
+/// Tell every screen the wallet's data changed.
+pub fn bump(mut refresh: State<u64>) {
+    let next = refresh() + 1;
+    refresh.set(next);
+}
+
+pub fn icon(bytes: Bytes, size: f32, color: Color) -> SvgViewer {
+    SvgViewer::new(bytes)
+        .stroke(color)
+        .width(Size::px(size))
+        .height(Size::px(size))
+}
+
+pub fn logo(size: f32) -> SvgViewer {
+    SvgViewer::new(Bytes::from_static(LOGO))
+        .width(Size::px(size))
+        .height(Size::px(size))
+}
+
+/// The cassis gradient: the liqueur fading into Liquid's teal.
+pub fn cassis_gradient(angle: f32) -> LinearGradient {
+    LinearGradient::new()
+        .angle(angle)
+        .stop((CASSIS_DEEP, 0.))
+        .stop((CASSIS, 55.))
+        .stop((Color::from_rgb(15, 118, 110), 100.))
+}
+
+/// A soft shadow under what floats.
+pub fn float_shadow() -> Shadow {
+    Shadow::new().y(8.).blur(24.).color(Color::BLACK.with_a(90))
+}
+
+/// A rounded square badge with an icon, for list rows.
+pub fn icon_badge(bytes: Bytes, size: f32, color: Color, background: Color) -> Rect {
+    rect()
+        .width(Size::px(size))
+        .height(Size::px(size))
+        .corner_radius(size * 0.32)
+        .background(background)
+        .center()
+        .child(icon(bytes, size * 0.5, color))
+}
+
+/// A round action, its name under it.
+pub fn round_action(glyph: Bytes, text: &'static str, primary: bool, on_press: impl FnMut(Event<PressEventData>) + 'static) -> Rect {
+    let colors = palette();
+    let (background, foreground) = if primary {
+        (Fill::from(ACCENT), colors.background)
+    } else {
+        (Fill::from(colors.surface_secondary), ACCENT)
+    };
+    rect()
+        .width(Size::flex(1.))
+        .spacing(8.)
+        .cross_align(Alignment::center())
+        .cursor(CursorIcon::Pointer)
+        .on_press(on_press)
+        .child(
+            rect()
+                .width(Size::px(56.))
+                .height(Size::px(56.))
+                .corner_radius(28.)
+                .background(background)
+                .center()
+                .child(icon(glyph, 24., foreground)),
+        )
+        .child(label().font_size(13.).color(colors.text_secondary).text(text))
+}
+
+/// Screen title row, with an optional back button and something on its right.
+pub fn page_header(title: impl Into<String>, back: bool) -> Rect {
+    let colors = palette();
+    rect()
+        .horizontal()
+        .width(Size::fill())
+        .padding((18., 20., 12., 20.))
+        .spacing(12.)
+        .cross_align(Alignment::center())
+        .maybe(back, |el| {
+            el.child(
+                rect()
+                    .width(Size::px(38.))
+                    .height(Size::px(38.))
+                    .center()
+                    .corner_radius(12.)
+                    .background(colors.surface_secondary)
+                    .cursor(CursorIcon::Pointer)
+                    .on_press(|_| RouterContext::get().go_back())
+                    .child(icon(lucide::arrow_left(), 20., colors.text_primary)),
+            )
+        })
+        .child(
+            label()
+                .font_size(26.)
+                .font_weight(FontWeight::EXTRA_BOLD)
+                .max_lines(1)
+                .text_overflow(TextOverflow::Ellipsis)
+                .text(title.into()),
+        )
+}
+
+/// The title of a part of a screen, with a teal tick before it.
+pub fn heading(text: impl Into<String>) -> Rect {
+    rect()
+        .horizontal()
+        .spacing(8.)
+        .cross_align(Alignment::center())
+        .margin((0., 2.))
+        .child(
+            rect()
+                .width(Size::px(4.))
+                .height(Size::px(16.))
+                .corner_radius(2.)
+                .background(ACCENT),
+        )
+        .child(label().font_size(16.).font_weight(FontWeight::BOLD).text(text.into()))
+}
+
+/// A surface with `rows` under each other, divided.
+pub fn card(rows: Vec<Rect>) -> Rect {
+    let colors = palette();
+    rect()
+        .width(Size::fill())
+        .padding((4., 16.))
+        .corner_radius(20.)
+        .background(colors.surface_secondary)
+        .border(
+            Border::new()
+                .fill(colors.border)
+                .width(1.)
+                .alignment(BorderAlignment::Inner),
+        )
+        .children(rows.into_iter().enumerate().map(|(i, row)| {
+            rect()
+                .width(Size::fill())
+                .maybe(i > 0, |el| el.child(divider()))
+                .child(row)
+                .into_element()
+        }))
+}
+
+/// A titled group of content on a surface.
+pub fn section(title: impl Into<String>, content: impl Into<Element>) -> Rect {
+    let colors = palette();
+    rect()
+        .width(Size::fill())
+        .spacing(10.)
+        .child(heading(title))
+        .child(
+            rect()
+                .width(Size::fill())
+                .background(colors.surface_secondary)
+                .corner_radius(20.)
+                .padding((4., 16.))
+                .border(
+                    Border::new()
+                        .fill(colors.border)
+                        .width(1.)
+                        .alignment(BorderAlignment::Inner),
+                )
+                .child(content),
+        )
+}
+
+pub fn kv_row(key: impl Into<String>, value: impl Into<String>) -> Rect {
+    let colors = palette();
+    let value = value.into();
+    rect()
+        .horizontal()
+        .width(Size::fill())
+        .padding((11., 0.))
+        .spacing(12.)
+        .cross_align(Alignment::center())
+        .child(label().font_size(14.).color(colors.text_secondary).text(key.into()))
+        .child(
+            SelectableText::new()
+                .width(Size::flex(1.))
+                .text_align(TextAlign::End)
+                .max_lines(1)
+                .text_overflow(TextOverflow::Ellipsis)
+                .span(value),
+        )
+}
+
+/// A long value under its name, wrapping rather than cut: hashes, addresses, txids.
+pub fn field(key: impl Into<String>, value: impl Into<String>) -> Rect {
+    let colors = palette();
+    rect()
+        .width(Size::fill())
+        .padding((11., 0.))
+        .spacing(4.)
+        .child(label().font_size(14.).color(colors.text_secondary).text(key.into()))
+        .child(
+            SelectableText::new()
+                .width(Size::fill())
+                .font_size(13.)
+                .span(value.into()),
+        )
+}
+
+pub fn divider() -> Rect {
+    rect()
+        .width(Size::fill())
+        .height(Size::px(1.))
+        .background(palette().border)
+}
+
+/// A small tag.
+pub fn pill(text: impl Into<String>, color: Color) -> Rect {
+    rect()
+        .padding((3., 9.))
+        .corner_radius(8.)
+        .background(color.with_a(36))
+        .child(
+            label()
+                .font_size(11.)
+                .font_weight(FontWeight::BOLD)
+                .color(color)
+                .text(text.into()),
+        )
+}
+
+/// An amount with its unit set smaller: `12,345 sat`.
+pub fn amount(sats: u64, size: f32, color: Color) -> Rect {
+    rect()
+        .horizontal()
+        .spacing(size * 0.2)
+        .cross_align(Alignment::end())
+        .child(
+            label()
+                .font_size(size)
+                .font_weight(FontWeight::EXTRA_BOLD)
+                .color(color)
+                .text(fmt::group_thousands(sats)),
+        )
+        .child(
+            label()
+                .font_size(size * 0.45)
+                .font_weight(FontWeight::BOLD)
+                .color(color.with_a(170))
+                .margin((0., 0., size * 0.12, 0.))
+                .text("sat"),
+        )
+}
+
+pub fn loading() -> Rect {
+    rect()
+        .width(Size::fill())
+        .padding(32.)
+        .center()
+        .child(label().color(palette().text_secondary).text("Loading…"))
+}
+
+pub fn notice(text: impl Into<String>, color: Color) -> Rect {
+    rect()
+        .horizontal()
+        .width(Size::fill())
+        .padding((12., 14.))
+        .spacing(10.)
+        .corner_radius(14.)
+        .background(color.with_a(30))
+        .border(
+            Border::new()
+                .fill(color.with_a(70))
+                .width(1.)
+                .alignment(BorderAlignment::Inner),
+        )
+        .child(
+            label()
+                .width(Size::flex(1.))
+                .font_size(14.)
+                .color(color)
+                .text(text.into()),
+        )
+}
+
+pub fn empty_state(text: impl Into<String>) -> Rect {
+    let colors = palette();
+    rect()
+        .width(Size::fill())
+        .padding((24., 12.))
+        .spacing(10.)
+        .center()
+        .child(icon(lucide::droplet(), 28., colors.text_secondary.with_a(140)))
+        .child(
+            label()
+                .width(Size::fill())
+                .color(colors.text_secondary)
+                .text_align(TextAlign::Center)
+                .text(text.into()),
+        )
+}
+
+pub fn qr_svg(data: &str) -> Option<Bytes> {
+    // Bech32 and blech32 read the same in capitals, which QR codes hold more compactly; anything
+    // else, like a Cassis invoice or a `cop://` link, is case-sensitive.
+    let lower = data.to_ascii_lowercase();
+    let bech32 = ["lq1", "tlq1", "ex1", "tex1", "liquidnetwork:", "liquidtestnet:"]
+        .iter()
+        .any(|p| lower.starts_with(p))
+        && !lower.contains('?');
+    let data = if bech32 { data.to_uppercase() } else { data.to_owned() };
+    let code = QrCode::new(data.as_bytes()).ok()?;
+    let image = code
+        .render::<svg::Color>()
+        .quiet_zone(true)
+        .dark_color(svg::Color("#1E0726"))
+        .light_color(svg::Color("#ffffff"))
+        .build();
+    Some(Bytes::from(image))
+}
+
+/// A QR code of `data` with the logo over its middle, and a row that copies it.
+#[derive(PartialEq)]
+pub struct QrCard {
+    pub data: String,
+}
+
+impl Component for QrCard {
+    fn render(&self) -> impl IntoElement {
+        let mut copied = use_state(|| false);
+        let colors = palette();
+        let data = self.data.clone();
+        let qr = use_memo({
+            let data = self.data.clone();
+            move || qr_svg(&data)
+        });
+
+        rect()
+            .width(Size::fill())
+            .spacing(14.)
+            .cross_align(Alignment::center())
+            .child(
+                rect()
+                    .padding(6.)
+                    .corner_radius(30.)
+                    .background(cassis_gradient(135.))
+                    .child(
+                        rect()
+                            .padding(12.)
+                            .corner_radius(24.)
+                            .background(Color::WHITE)
+                            .map(qr.read().clone(), |el, bytes| {
+                                el.child(
+                                    SvgViewer::new((self.data.clone(), bytes))
+                                        .width(Size::px(250.))
+                                        .height(Size::px(250.)),
+                                )
+                            }),
+                    ),
+            )
+            .child(
+                rect()
+                    .horizontal()
+                    .width(Size::fill())
+                    .content(Content::flex())
+                    .cross_align(Alignment::center())
+                    .spacing(10.)
+                    .padding((12., 14.))
+                    .corner_radius(14.)
+                    .background(colors.surface_secondary)
+                    .cursor(CursorIcon::Pointer)
+                    .on_press(move |_| {
+                        let _ = Clipboard::set(data.clone());
+                        copied.set(true);
+                    })
+                    // Whole, so it can be checked against what the payer sees.
+                    .child(
+                        label()
+                            .width(Size::flex(1.))
+                            .font_size(13.)
+                            .text(self.data.clone()),
+                    )
+                    .child(icon(
+                        if copied() {
+                            lucide::check()
+                        } else {
+                            lucide::copy()
+                        },
+                        18.,
+                        ACCENT,
+                    )),
+            )
+    }
+}
+
+/// A button that shows a pointer cursor on hover.
+pub fn button() -> Button {
+    Button::new().cursor(CursorIcon::Pointer)
+}
+
+/// A wide button.
+pub fn wide_button(text: impl Into<String>) -> Button {
+    button()
+        .expanded()
+        .width(Size::fill())
+        .child(text.into())
+}
+
+/// Two or more choices side by side, one picked.
+pub fn segmented<T: Clone + PartialEq + 'static>(mut state: State<T>, options: &[(T, &'static str)]) -> Rect {
+    let colors = palette();
+    rect()
+        .horizontal()
+        .width(Size::fill())
+        .content(Content::flex())
+        .padding(4.)
+        .spacing(4.)
+        .corner_radius(16.)
+        .background(colors.surface_tertiary)
+        .children(options.iter().map(|(value, text)| {
+            let selected = *state.read() == *value;
+            let value = value.clone();
+            rect()
+                .width(Size::flex(1.))
+                .padding((9., 8.))
+                .corner_radius(12.)
+                .center()
+                .maybe(selected, |el| el.background(CASSIS).shadow(Shadow::new().y(3.).blur(10.).color(CASSIS.with_a(110))))
+                .cursor(CursorIcon::Pointer)
+                .on_press(move |_| state.set(value.clone()))
+                .child(
+                    label()
+                        .font_size(14.)
+                        .font_weight(if selected { FontWeight::BOLD } else { FontWeight::NORMAL })
+                        .color(if selected { Color::WHITE } else { colors.text_secondary })
+                        .max_lines(1)
+                        .text(*text),
+                )
+                .into_element()
+        }))
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Key {
+    Digit(u64),
+    DoubleZero,
+    Backspace,
+}
+
+const KEYPAD: [[Key; 3]; 4] = [
+    [Key::Digit(1), Key::Digit(2), Key::Digit(3)],
+    [Key::Digit(4), Key::Digit(5), Key::Digit(6)],
+    [Key::Digit(7), Key::Digit(8), Key::Digit(9)],
+    [Key::DoubleZero, Key::Digit(0), Key::Backspace],
+];
+
+const MAX_DIGITS: usize = 10;
+
+/// The amount in sats, typed on a keypad: the soft keyboard of Android is too limited to type
+/// into fields there.
+#[derive(PartialEq)]
+pub struct AmountKeypad {
+    pub amount: State<u64>,
+    pub presets: &'static [u64],
+}
+
+impl Component for AmountKeypad {
+    fn render(&self) -> impl IntoElement {
+        let mut amount = self.amount;
+        let colors = palette();
+        let value = amount();
+        let press_key = move |key: Key| {
+            let current = amount();
+            let next = match key {
+                Key::Digit(d) if current.to_string().len() < MAX_DIGITS => current * 10 + d,
+                Key::DoubleZero if current.to_string().len() + 2 <= MAX_DIGITS => current * 100,
+                Key::Backspace => current / 10,
+                _ => current,
+            };
+            amount.set_if_modified(next);
+        };
+
+        rect()
+            .width(Size::fill())
+            .spacing(16.)
+            .child(
+                rect()
+                    .width(Size::fill())
+                    .padding((8., 0.))
+                    .center()
+                    .spacing(12.)
+                    .child(self::amount(
+                        value,
+                        44.,
+                        if value == 0 { colors.text_placeholder } else { colors.text_primary },
+                    ))
+                    .child(
+                        rect()
+                            .horizontal()
+                            .spacing(8.)
+                            .children(self.presets.iter().map(|&preset| {
+                                let on = value == preset;
+                                rect()
+                                    .padding((6., 12.))
+                                    .corner_radius(10.)
+                                    .background(if on { ACCENT.with_a(50) } else { colors.surface_secondary })
+                                    .cursor(CursorIcon::Pointer)
+                                    .on_press(move |_| amount.set(preset))
+                                    .child(
+                                        label()
+                                            .font_size(13.)
+                                            .color(if on { ACCENT } else { colors.text_secondary })
+                                            .text(fmt::group_thousands(preset)),
+                                    )
+                                    .into_element()
+                            })),
+                    ),
+            )
+            .child(
+                rect()
+                    .width(Size::fill())
+                    .spacing(6.)
+                    .children(KEYPAD.map(|row| {
+                        rect()
+                            .horizontal()
+                            .width(Size::fill())
+                            .content(Content::flex())
+                            .spacing(6.)
+                            .children(row.map(|key| keypad_button(key, press_key)))
+                    })),
+            )
+    }
+}
+
+fn keypad_button(key: Key, mut on_press: impl FnMut(Key) + 'static) -> Rect {
+    let colors = palette();
+    rect()
+        .width(Size::flex(1.))
+        .height(Size::px(50.))
+        .center()
+        .corner_radius(25.)
+        .cursor(CursorIcon::Pointer)
+        .on_press(move |_| on_press(key))
+        .child(match key {
+            Key::Digit(d) => label()
+                .font_size(24.)
+                .font_weight(FontWeight::MEDIUM)
+                .text(d.to_string())
+                .into_element(),
+            Key::DoubleZero => label()
+                .font_size(24.)
+                .font_weight(FontWeight::MEDIUM)
+                .text("00")
+                .into_element(),
+            Key::Backspace => icon(lucide::delete(), 24., colors.text_secondary).into_element(),
+        })
+}
+
+/// The icon and color of a transaction of `kind` in `status`.
+pub fn tx_look(kind: TxKind, status: TxStatus) -> (Bytes, Color) {
+    match (status, kind) {
+        (TxStatus::Failed, _) => (lucide::circle_x(), NEGATIVE),
+        (_, TxKind::Received) => (lucide::arrow_down_left(), POSITIVE),
+        (_, TxKind::Sent) => (lucide::arrow_up_right(), OUTGOING),
+        (_, TxKind::CassisReceived) => (lucide::grape(), POSITIVE),
+        (_, TxKind::CassisSent) => (lucide::grape(), OUTGOING),
+    }
+}
+
+/// One transaction in a list.
+#[derive(PartialEq)]
+pub struct TxRow {
+    pub tx: TxView,
+}
+
+impl Component for TxRow {
+    fn render(&self) -> impl IntoElement {
+        let colors = palette();
+        let tx = &self.tx;
+        let (glyph, tint) = tx_look(tx.kind, tx.status);
+        let amount_color = match tx.status {
+            TxStatus::Failed => colors.text_secondary,
+            _ if tx.kind.incoming() => POSITIVE,
+            _ => colors.text_primary,
+        };
+        let selected = use_consume::<SelectedTx>().0;
+        let id = tx.id.clone();
+
+        rect()
+            .horizontal()
+            .width(Size::fill())
+            .content(Content::flex())
+            .padding((12., 0.))
+            .spacing(12.)
+            .cross_align(Alignment::center())
+            .cursor(CursorIcon::Pointer)
+            .on_press({
+                let mut selected = selected;
+                move |_| {
+                    selected.set(Some(id.clone()));
+                    let _ = RouterContext::get().push(Route::Transaction);
+                }
+            })
+            .child(icon_badge(glyph, 42., tint, tint.with_a(32)))
+            .child(
+                rect()
+                    .width(Size::flex(1.))
+                    .spacing(4.)
+                    .child(
+                        label()
+                            .font_size(15.)
+                            .font_weight(FontWeight::MEDIUM)
+                            .max_lines(1)
+                            .text_overflow(TextOverflow::Ellipsis)
+                            .text(tx.description.clone()),
+                    )
+                    .child(
+                        rect()
+                            .horizontal()
+                            .spacing(6.)
+                            .cross_align(Alignment::center())
+                            .child(
+                                label()
+                                    .font_size(12.)
+                                    .color(colors.text_secondary)
+                                    .max_lines(1)
+                                    .text(format!("{} · {}", tx.kind.label(), fmt::relative(tx.at))),
+                            )
+                            .maybe_child(tx_status_pill(tx.status)),
+                    ),
+            )
+            .child(
+                label()
+                    .font_size(15.)
+                    .font_weight(FontWeight::BOLD)
+                    .color(amount_color)
+                    .text(fmt::signed_sats(tx.amount_sat, tx.kind.incoming())),
+            )
+    }
+}
+
+/// What a transaction that is not done shows next to its kind.
+pub fn tx_status_pill(status: TxStatus) -> Option<Rect> {
+    match status {
+        TxStatus::Pending => Some(pill("Pending", PENDING)),
+        TxStatus::Failed => Some(pill("Failed", NEGATIVE)),
+        TxStatus::Done => None,
+    }
+}
+
+/// Rows for a list of transactions, with dividers between them.
+pub fn tx_list(txs: &[TxView]) -> Rect {
+    rect().width(Size::fill()).children(txs.iter().enumerate().map(|(i, tx)| {
+        rect()
+            .key(tx.id.clone())
+            .width(Size::fill())
+            .maybe(i > 0, |el| el.child(divider()))
+            .child(TxRow { tx: tx.clone() })
+            .into_element()
+    }))
+}
+
+/// A dimmed overlay over the window with `content` near its bottom: the wallet's own screens that
+/// a page cannot imitate (payments). Taps on the dim part do nothing.
+pub fn overlay(content: impl Into<Element>) -> Rect {
+    rect()
+        .layer(Layer::Overlay)
+        .position(Position::new_global().top(0.).left(0.))
+        .width(Size::window_percent(100.))
+        .height(Size::window_percent(100.))
+        .main_align(Alignment::end())
+        .cross_align(Alignment::center())
+        .padding(12.)
+        .background(CASSIS_DEEP.with_a(200))
+        .child(content)
+}
