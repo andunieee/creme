@@ -187,7 +187,7 @@ impl Component for PayScreen {
                         rect()
                             .padding(5.)
                             .corner_radius(33.)
-                            .background(cassis_gradient(135.))
+                            .background(CASSIS)
                             .child(Viewfinder {
                                 size: VIEWFINDER,
                                 live: live(),

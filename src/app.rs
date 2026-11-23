@@ -301,9 +301,9 @@ impl Component for Dock {
                                     .corner_radius(27.)
                                     .center()
                                     .background(if scanning {
-                                        Fill::from(ACCENT)
+                                        ACCENT
                                     } else {
-                                        Fill::from(cassis_gradient(135.))
+                                        CASSIS
                                     })
                                     .shadow(Shadow::new().y(4.).blur(14.).color(ACCENT.with_a(90)))
                                     .cursor(CursorIcon::Pointer)

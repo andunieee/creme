@@ -151,7 +151,7 @@ impl Component for SendScreen {
                         .padding(22.)
                         .spacing(10.)
                         .corner_radius(26.)
-                        .background(cassis_gradient(125.))
+                        .background(CASSIS)
                         .cross_align(Alignment::center())
                         .child(label().font_size(13.).color(Color::WHITE.with_a(190)).text("YOU SEND"))
                         .child(amount_view(preview.amount_sat))

@@ -1087,6 +1087,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "bs58"
+version = "0.5.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "bf88ba1141d185c399bee5288d850d63b8369520c1eafc32a0430b5b6c287bf4"
+dependencies = [
+ "tinyvec",
+]
+
+[[package]]
 name = "built"
 version = "0.8.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1216,6 +1225,7 @@ dependencies = [
  "async-trait",
  "base64 0.22.1",
  "bip39",
+ "bs58",
  "chacha20 0.9.1",
  "futures",
  "hmac",

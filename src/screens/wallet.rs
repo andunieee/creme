@@ -162,7 +162,7 @@ impl Component for WalletScreen {
     }
 }
 
-/// The balance on the cassis gradient, like the label of the bottle.
+/// The balance on a cassis card, like the label of the bottle.
 #[derive(PartialEq)]
 struct BalanceCard {
     coins: Option<WalletCoins>,
@@ -192,7 +192,7 @@ impl Component for BalanceCard {
             .padding(22.)
             .spacing(16.)
             .corner_radius(28.)
-            .background(cassis_gradient(125.))
+            .background(CASSIS)
             .shadow(Shadow::new().y(10.).blur(30.).color(CASSIS.with_a(110)))
             .child(
                 rect()

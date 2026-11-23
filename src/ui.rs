@@ -26,7 +26,7 @@ use crate::{
 
 /// Liquid's teal: what can be pressed, and money coming in.
 pub const ACCENT: Color = Color::from_rgb(20, 184, 166);
-/// A lighter teal, on the cassis gradients.
+/// A lighter teal, on cassis surfaces.
 pub const ACCENT_LIGHT: Color = Color::from_rgb(94, 234, 212);
 /// The purple of crème de cassis, deep and bright.
 pub const CASSIS_DEEP: Color = Color::from_rgb(58, 11, 66);
@@ -71,15 +71,6 @@ pub fn logo(size: f32) -> SvgViewer {
     SvgViewer::new(Bytes::from_static(LOGO))
         .width(Size::px(size))
         .height(Size::px(size))
-}
-
-/// The cassis gradient: the liqueur fading into Liquid's teal.
-pub fn cassis_gradient(angle: f32) -> LinearGradient {
-    LinearGradient::new()
-        .angle(angle)
-        .stop((CASSIS_DEEP, 0.))
-        .stop((CASSIS, 55.))
-        .stop((Color::from_rgb(15, 118, 110), 100.))
 }
 
 /// A soft shadow under what floats.
@@ -391,7 +382,7 @@ impl Component for QrCard {
                 rect()
                     .padding(6.)
                     .corner_radius(30.)
-                    .background(cassis_gradient(135.))
+                    .background(CASSIS)
                     .child(
                         rect()
                             .padding(12.)
