@@ -25,7 +25,7 @@ use cassis_wallet::{Home, Node, NodeConfig};
 use liquid::LiquidWallet;
 use store::Db;
 
-pub use cassis::{DEFAULT_RELAYS, PaymentNotes, PaymentOffer, normalize_relay};
+pub use cassis::{PaymentNotes, PaymentOffer, normalize_relay};
 pub use coins::{CoinView, LockedHtlcView, WalletCoins};
 pub use liquid::{Chain, SendAmount, SendPreview};
 pub use portal::ReceiveLink;

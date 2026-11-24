@@ -1,10 +1,6 @@
 use freya::prelude::*;
 
-use crate::{
-    app::wallet_theme,
-    engine::{DEFAULT_RELAYS, normalize_relay},
-    ui::*,
-};
+use crate::{app::wallet_theme, engine::normalize_relay, ui::*};
 
 #[derive(PartialEq)]
 pub struct SettingsScreen;
@@ -114,8 +110,9 @@ impl Component for SettingsScreen {
                                             .outline()
                                             .on_press({
                                                 let mut relays = relays;
+                                                let defaults = chain.default_relays();
                                                 move |_| {
-                                                    relays.set(DEFAULT_RELAYS.join(", "));
+                                                    relays.set(defaults.join(", "));
                                                     relay_message.set(None);
                                                 }
                                             })

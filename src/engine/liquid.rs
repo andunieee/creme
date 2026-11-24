@@ -108,6 +108,20 @@ impl Chain {
         }
     }
 
+    /// The nostr relays Cassis routes are read from, until the user picks their own.
+    pub fn default_relays(&self) -> &'static [&'static str] {
+        if self.is_mainnet() {
+            &["wss://nostr.wine"]
+        } else {
+            &[
+                "wss://relay.primal.net",
+                "wss://relay.ditto.pub",
+                "wss://nos.lol",
+                "wss://relay.damus.io",
+            ]
+        }
+    }
+
     pub fn is_mainnet(&self) -> bool {
         self.lwk.is_mainnet()
     }

@@ -60,14 +60,6 @@ pub struct PaidInvoice {
     pub fee_sat: u64,
 }
 
-/// The nostr relays routes are read from, until the user picks their own.
-pub const DEFAULT_RELAYS: &[&str] = &[
-    "wss://nos.lol",
-    "wss://relay.ditto.pub",
-    "wss://relay.primal.net",
-    "wss://nostr.wine",
-];
-
 const RELAYS_KEY: &str = "relays";
 
 /// A relay as typed, as a `wss://` URL. A bare host gets `wss://`; any scheme but `ws` and `wss`
@@ -115,7 +107,10 @@ impl Engine {
             .ok()
             .flatten()
             .and_then(|setting| serde_json::from_slice(&setting.data).ok())
-            .unwrap_or_else(|| DEFAULT_RELAYS.iter().map(|r| (*r).to_owned()).collect())
+            .unwrap_or_else(|| {
+                let defaults = self.chain().default_relays();
+                defaults.iter().map(|r| (*r).to_owned()).collect()
+            })
     }
 
     /// Keep the relays to read Cassis routes from. At least one is needed.
