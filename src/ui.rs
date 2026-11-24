@@ -536,14 +536,30 @@ const MAX_DIGITS: usize = 10;
 pub struct AmountKeypad {
     pub amount: State<u64>,
     pub presets: &'static [u64],
+    /// When given, "Send all" is offered as one more suggested amount: it empties the wallet
+    /// instead of naming a number, so the exact sats are only known once the fee is worked out.
+    pub all: Option<State<bool>>,
 }
 
 impl Component for AmountKeypad {
     fn render(&self) -> impl IntoElement {
         let mut amount = self.amount;
+        let all = self.all;
         let colors = palette();
         let value = amount();
+        let all_on = all.map(|state| state()).unwrap_or(false);
         let press_key = move |key: Key| {
+            // Typing after "Send all" starts a new amount rather than extending the old one.
+            if all_on {
+                if let Some(mut state) = all {
+                    state.set(false);
+                }
+                amount.set_if_modified(match key {
+                    Key::Digit(d) => d,
+                    Key::DoubleZero | Key::Backspace => 0,
+                });
+                return;
+            }
             let current = amount();
             let next = match key {
                 Key::Digit(d) if current.to_string().len() < MAX_DIGITS => current * 10 + d,
@@ -563,21 +579,31 @@ impl Component for AmountKeypad {
                     .padding((8., 0.))
                     .center()
                     .spacing(12.)
-                    .child(self::amount(
-                        value,
-                        44.,
-                        if value == 0 {
-                            colors.text_placeholder
-                        } else {
-                            colors.text_primary
-                        },
-                    ))
+                    .child(if all_on {
+                        label()
+                            .font_size(40.)
+                            .font_weight(FontWeight::EXTRA_BOLD)
+                            .color(colors.text_primary)
+                            .text("Send all")
+                            .into_element()
+                    } else {
+                        self::amount(
+                            value,
+                            44.,
+                            if value == 0 {
+                                colors.text_placeholder
+                            } else {
+                                colors.text_primary
+                            },
+                        )
+                        .into_element()
+                    })
                     .child(
                         rect()
                             .horizontal()
                             .spacing(8.)
                             .children(self.presets.iter().map(|&preset| {
-                                let on = value == preset;
+                                let on = !all_on && value == preset;
                                 rect()
                                     .padding((6., 12.))
                                     .corner_radius(10.)
@@ -587,7 +613,12 @@ impl Component for AmountKeypad {
                                         colors.surface_secondary
                                     })
                                     .cursor(CursorIcon::Pointer)
-                                    .on_press(move |_| amount.set(preset))
+                                    .on_press(move |_| {
+                                        if let Some(mut state) = all {
+                                            state.set(false);
+                                        }
+                                        amount.set(preset);
+                                    })
                                     .child(
                                         label()
                                             .font_size(13.)
@@ -595,6 +626,28 @@ impl Component for AmountKeypad {
                                             .text(fmt::group_thousands(preset)),
                                     )
                                     .into_element()
+                            }))
+                            .maybe_child(all.map(|mut state| {
+                                rect()
+                                    .padding((6., 12.))
+                                    .corner_radius(10.)
+                                    .background(if all_on {
+                                        ACCENT.with_a(50)
+                                    } else {
+                                        colors.surface_secondary
+                                    })
+                                    .cursor(CursorIcon::Pointer)
+                                    .on_press(move |_| state.set(true))
+                                    .child(
+                                        label()
+                                            .font_size(13.)
+                                            .color(if all_on {
+                                                ACCENT
+                                            } else {
+                                                colors.text_secondary
+                                            })
+                                            .text("Send all"),
+                                    )
                             })),
                     ),
             )

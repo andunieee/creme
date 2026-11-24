@@ -131,6 +131,7 @@ impl Component for CassisReceive {
                     el.child(AmountKeypad {
                         amount,
                         presets: PRESETS,
+                        all: None,
                     })
                 })
                 .child(

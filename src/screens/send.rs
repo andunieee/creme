@@ -41,13 +41,13 @@ impl Component for SendScreen {
             move || scanned.as_ref().and_then(|r| r.amount_sat).unwrap_or(0)
         });
         let note = scanned.as_ref().and_then(|r| r.label.clone());
-        let everything = use_state(|| false);
+        let send_all = use_state(|| false);
         let mut stage = use_state(|| Stage::Compose);
         let mut busy = use_state(|| false);
         let mut error = use_state(|| None::<String>);
 
         let wanted = move || {
-            if everything() {
+            if send_all() {
                 SendAmount::All
             } else {
                 SendAmount::Sats(amount())
@@ -86,7 +86,7 @@ impl Component for SendScreen {
                 busy.set(true);
                 let engine = engine.clone();
                 // What was reviewed is sent: all of it when the review said so.
-                let sent = if everything() {
+                let sent = if send_all() {
                     SendAmount::All
                 } else {
                     SendAmount::Sats(preview.amount_sat)
@@ -143,18 +143,13 @@ impl Component for SendScreen {
                             ),
                     )
                     .maybe_child(note.map(|l| kv_row("For", l)))
-                    .child(segmented(
-                        everything,
-                        &[(false, "An amount"), (true, "Everything")],
-                    ))
-                    .child(if everything() {
-                        notice("The whole balance goes, less the fee.", ACCENT).into_element()
-                    } else {
-                        AmountKeypad {
-                            amount,
-                            presets: PRESETS,
-                        }
-                        .into_element()
+                    .child(AmountKeypad {
+                        amount,
+                        presets: PRESETS,
+                        all: Some(send_all),
+                    })
+                    .maybe(send_all(), |el| {
+                        el.child(notice("The whole balance goes, less the fee.", ACCENT))
                     })
                     .maybe_child(error.read().clone().map(|e| notice(e, NEGATIVE)))
                     .child(
@@ -166,7 +161,7 @@ impl Component for SendScreen {
                         .filled()
                         .enabled(
                             !address.read().trim().is_empty()
-                                && (everything() || amount() > 0)
+                                && (send_all() || amount() > 0)
                                 && !busy(),
                         )
                         .on_press(review),
