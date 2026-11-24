@@ -1,0 +1,309 @@
+name: Release
+
+# Builds every package when a "v" tag is pushed (or by hand, to just check they build):
+#   linux   : .deb, .rpm, .AppImage and a .tar.gz of the portable app (x86_64)
+#   windows : .msi installer and a portable .zip (x86_64)
+#   macos   : .dmg (Apple Silicon, unsigned)
+#   android : .apk (arm64; signed with the ANDROID_KEYSTORE_* secrets when set, with the debug key otherwise)
+# Both network variants are built: mainnet and testnet. The Android package ids differ, so both can
+# be installed side by side on one phone.
+# Crème depends on cassis, hypereffect, freya-hypereffect and freya-cop by path (../<repo>), so each
+# job checks them out next to it, on their default branches.
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+
+defaults:
+  run:
+    working-directory: creme
+
+jobs:
+  version:
+    name: version
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.cargo.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: creme
+      - name: Check the tag matches Cargo.toml
+        id: cargo
+        run: |
+          set -euo pipefail
+          version="$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)"
+          [ -n "$version" ] || { echo "no version in Cargo.toml"; exit 1; }
+          if [ "${GITHUB_REF_TYPE}" = tag ] && [ "v${version}" != "${GITHUB_REF_NAME}" ]; then
+            echo "tag ${GITHUB_REF_NAME} != Cargo.toml version ${version}"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+  linux:
+    name: linux (${{ matrix.network }}, x86_64)
+    needs: version
+    runs-on: ubuntu-22.04 # the oldest glibc we can get, so the packages run on most distros
+    strategy:
+      fail-fast: false
+      matrix:
+        network: [mainnet, testnet]
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: creme }
+      - uses: actions/checkout@v4
+        with: { repository: andunieee/cassis, path: cassis }
+      - uses: actions/checkout@v4
+        with: { repository: hypereffect/hypereffect, path: hypereffect }
+      - uses: actions/checkout@v4
+        with: { repository: hypereffect/freya-hypereffect, path: freya-hypereffect }
+      - uses: actions/checkout@v4
+        with: { repository: andunieee/freya-cop, path: freya-cop }
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libclang-dev libwayland-dev libxkbcommon-dev pkg-config rpm fakeroot \
+            libfontconfig1-dev libfreetype-dev libgl-dev libegl-dev libgles-dev
+
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: creme
+
+      - name: Package
+        env:
+          NETWORK: ${{ matrix.network }}
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          packaging/linux/stage.sh "$NETWORK"
+          packaging/linux/deb.sh "$NETWORK"
+          packaging/linux/rpm.sh "$NETWORK"
+          packaging/linux/appimage.sh "$NETWORK"
+          if [ "$NETWORK" = mainnet ]; then package=creme; else package=creme-testnet; fi
+          mkdir -p out
+          mv "dist/${package}_${VERSION}_amd64.deb" "out/creme-linux-x86_64-${NETWORK}-v${VERSION}.deb"
+          mv "dist/${package}-${VERSION}-1.x86_64.rpm" "out/creme-linux-x86_64-${NETWORK}-v${VERSION}.rpm"
+          mv "dist/${package}-${VERSION}-x86_64.AppImage" "out/creme-linux-x86_64-${NETWORK}-v${VERSION}.AppImage"
+          tar -czf "out/creme-linux-x86_64-${NETWORK}-v${VERSION}.tar.gz" \
+            -C "dist/stage/${NETWORK}/portable" "$package"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-${{ matrix.network }}
+          path: creme/out/
+
+  windows:
+    name: windows (${{ matrix.network }}, x86_64)
+    needs: version
+    runs-on: windows-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        network: [mainnet, testnet]
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: creme }
+      - uses: actions/checkout@v4
+        with: { repository: andunieee/cassis, path: cassis }
+      - uses: actions/checkout@v4
+        with: { repository: hypereffect/hypereffect, path: hypereffect }
+      - uses: actions/checkout@v4
+        with: { repository: hypereffect/freya-hypereffect, path: freya-hypereffect }
+      - uses: actions/checkout@v4
+        with: { repository: andunieee/freya-cop, path: freya-cop }
+
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: creme
+
+      # packaging/windows/creme.wxs is a WiX 3 installer.
+      - name: Install WiX
+        shell: pwsh
+        run: |
+          if (-not (Get-Command candle.exe -ErrorAction SilentlyContinue)) { choco install wixtoolset -y --no-progress }
+          "C:\Program Files (x86)\WiX Toolset v3.14\bin" | Out-File -Append -Encoding ascii $env:GITHUB_PATH
+
+      - name: Package
+        shell: pwsh
+        env:
+          NETWORK: ${{ matrix.network }}
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          $network = $env:NETWORK
+          $version = $env:VERSION
+          if ($network -eq "mainnet") { $package = "creme" } else { $package = "creme-testnet" }
+          powershell -NoProfile -File packaging/windows/msi.ps1 -Network $network
+          New-Item -ItemType Directory -Force -Path out | Out-Null
+          Move-Item "dist/$package-$version.msi" "out/creme-windows-x64-$network-setup-v$version.msi"
+          Compress-Archive -Force -Path "dist/$package" -DestinationPath "out/creme-windows-x64-$network-v$version.zip"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-${{ matrix.network }}
+          path: creme/out/
+
+  macos:
+    name: macos (${{ matrix.network }}, arm64)
+    needs: version
+    runs-on: macos-15
+    strategy:
+      fail-fast: false
+      matrix:
+        network: [mainnet, testnet]
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: creme }
+      - uses: actions/checkout@v4
+        with: { repository: andunieee/cassis, path: cassis }
+      - uses: actions/checkout@v4
+        with: { repository: hypereffect/hypereffect, path: hypereffect }
+      - uses: actions/checkout@v4
+        with: { repository: hypereffect/freya-hypereffect, path: freya-hypereffect }
+      - uses: actions/checkout@v4
+        with: { repository: andunieee/freya-cop, path: freya-cop }
+
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: creme
+
+      - name: Package
+        env:
+          NETWORK: ${{ matrix.network }}
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          packaging/macos/dmg.sh "$NETWORK"
+          mkdir -p out
+          mv "dist/creme-${NETWORK}-${VERSION}.dmg" "out/creme-macos-arm64-${NETWORK}-v${VERSION}.dmg"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-${{ matrix.network }}
+          path: creme/out/
+
+  android:
+    name: android (${{ matrix.network }})
+    needs: version
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        network: [mainnet, testnet]
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: creme }
+      - uses: actions/checkout@v4
+        with: { repository: andunieee/cassis, path: cassis }
+      - uses: actions/checkout@v4
+        with: { repository: hypereffect/hypereffect, path: hypereffect }
+      - uses: actions/checkout@v4
+        with: { repository: hypereffect/freya-hypereffect, path: freya-hypereffect }
+      - uses: actions/checkout@v4
+        with: { repository: andunieee/freya-cop, path: freya-cop }
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: creme
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-ndk
+      # Gradle packages the APK; its buildRustLibrary task builds libcreme.so with cargo-ndk.
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Android SDK and NDK
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36.1" "build-tools;36.0.0" "ndk;26.3.11579264"
+          echo "sdk.dir=$ANDROID_HOME" > android/local.properties
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/26.3.11579264" >> "$GITHUB_ENV"
+
+      # The base64 of the release .jks is in ANDROID_KEYSTORE_BASE64, with ANDROID_KEYSTORE_PASSWORD,
+      # ANDROID_KEY_ALIAS and ANDROID_KEY_PASSWORD; without them the APK is signed with the debug key.
+      - name: Keystore
+        env:
+          B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: |
+          set -euo pipefail
+          [ -n "$B64" ] || { echo "::warning::ANDROID_KEYSTORE_BASE64 is not set, the .apk is signed with the debug key"; exit 0; }
+          printf '%s' "$B64" | tr -d ' \t\r\n' | base64 -d > "$RUNNER_TEMP/android-release.jks"
+          if ! keytool -list -keystore "$RUNNER_TEMP/android-release.jks" -storepass "$STORE_PASSWORD" ${KEY_ALIAS:+-alias "$KEY_ALIAS"} >/dev/null 2>&1; then
+            echo "::error::Cannot open the release keystore with ANDROID_KEYSTORE_PASSWORD. Check that ANDROID_KEYSTORE_BASE64 was base64-encoded from the .jks, that the password matches and that ANDROID_KEY_ALIAS names an entry in it."
+            exit 1
+          fi
+          echo "ANDROID_KEYSTORE=$RUNNER_TEMP/android-release.jks" >> "$GITHUB_ENV"
+
+      - name: Build
+        env:
+          NETWORK: ${{ matrix.network }}
+          VERSION: ${{ needs.version.outputs.version }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          (cd android && ./gradlew :app:assembleRelease -PrustAbis=arm64-v8a -Pnetwork="$NETWORK")
+          mkdir -p dist
+          cp android/app/build/outputs/apk/release/*.apk "dist/creme-android-${NETWORK}-v${VERSION}.apk"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-${{ matrix.network }}
+          path: creme/dist/
+
+  release:
+    needs: [version, linux, windows, macos, android]
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: .
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          FLAT=$(mktemp -d); NOTES=$(mktemp); cp -v -r dist/*/* "$FLAT"/
+          cat > "$NOTES" <<'NOTES'
+          Two network builds are attached: **mainnet** (real L-BTC) and **testnet** (Liquid testnet). They use separate data directories (and separate Android app ids), so both can be installed side by side. See the [Install](https://github.com/andunieee/creme#install) section of the README.
+
+          - **linux**: `.deb` (Debian, Ubuntu), `.rpm` (Fedora, openSUSE), `.AppImage` (any distro, needs FUSE: or run it with `--appimage-extract-and-run`), or `.tar.gz` (unpack and run `bin/creme`).
+          - **windows**: the `-setup-` `.msi` (per user, no admin rights), or extract the `.zip` and run `creme.exe`. Unsigned: SmartScreen asks "Run anyway".
+          - **macos**: Apple Silicon `.dmg`, unsigned: first launch right-click > Open, or `xattr -dr com.apple.quarantine /Applications/Creme.app`.
+          - **android**: the `.apk` (Android 7+, arm64). Allow installing from unknown sources.
+          NOTES
+          gh release create "$TAG" --verify-tag --generate-notes --notes-file "$NOTES"
+          gh release upload "$TAG" "$FLAT"/* --clobber

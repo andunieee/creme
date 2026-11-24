@@ -1,0 +1,63 @@
+#!/usr/bin/env bash
+# Build the release app as dist/<app>.app, and dist/creme-<network>-<version>.dmg with it (and a
+# link to /Applications to drag it to). On macOS, with the Xcode command line tools.
+# Usage: packaging/macos/dmg.sh [mainnet|testnet]
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+network="${1:-testnet}"
+case "$network" in
+    mainnet)
+        display="Crème"
+        bundle="Creme"
+        bundle_id=dev.creme.wallet
+        features=(--no-default-features --features mainnet)
+        ;;
+    testnet)
+        display="Crème Testnet"
+        bundle="Creme Testnet"
+        bundle_id=dev.creme.wallet.testnet
+        features=(--features testnet)
+        ;;
+    *)
+        echo "network must be mainnet or testnet, not \"$network\"" >&2
+        exit 1
+        ;;
+esac
+version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)
+# macOS versions need a major of at least 1
+IFS=. read -r major minor patch <<<"$version"
+bundle_version="$(( major < 1 ? 1 : major )).$minor.$patch"
+cargo build --release --bin creme "${features[@]}"
+target=$(cargo metadata --format-version 1 --no-deps | python3 -c 'import sys,json; print(json.load(sys.stdin)["target_directory"])')
+
+app="dist/$bundle.app"
+rm -rf "$app"
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+cp "$target/release/creme" "$app/Contents/MacOS/creme"
+cp packaging/macos/creme.icns "$app/Contents/Resources/"
+cat > "$app/Contents/Info.plist" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleName</key><string>$display</string>
+    <key>CFBundleDisplayName</key><string>$display</string>
+    <key>CFBundleIdentifier</key><string>$bundle_id</string>
+    <key>CFBundleExecutable</key><string>creme</string>
+    <key>CFBundleIconFile</key><string>creme.icns</string>
+    <key>CFBundlePackageType</key><string>APPL</string>
+    <key>CFBundleVersion</key><string>$bundle_version</string>
+    <key>CFBundleShortVersionString</key><string>$bundle_version</string>
+    <key>LSApplicationCategoryType</key><string>public.app-category.finance</string>
+    <key>LSMinimumSystemVersion</key><string>11.0</string>
+    <key>NSHighResolutionCapable</key><true/>
+</dict>
+</plist>
+PLIST
+
+dir=$(mktemp -d)
+cp -a "$app" "$dir/"
+ln -s /Applications "$dir/Applications"
+mkdir -p dist
+rm -f "dist/creme-$network-$version.dmg"
+hdiutil create -volname "$display" -srcfolder "$dir" -ov -format UDZO "dist/creme-$network-$version.dmg"
