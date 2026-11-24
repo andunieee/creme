@@ -97,8 +97,10 @@ pub fn app() -> impl IntoElement {
     use_provide_context(move || Refresh(refresh));
 
     // Opening the wallet takes the database and the node; it happens once, with the first frame.
-    let engine =
-        use_hook(|| Chain::from_env().and_then(|chain| Engine::start(&data_dir(&chain), chain)));
+    let engine = use_hook(|| {
+        let chain = Chain::built();
+        Engine::start(&data_dir(&chain), chain)
+    });
     match engine {
         Ok(engine) => {
             let changes = engine.changes();

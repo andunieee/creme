@@ -2,7 +2,15 @@
 name = "creme"
 version = "0.1.0"
 edition = "2024"
+description = "A Liquid wallet for desktop and Android that pays with Cassis"
 publish = false
+
+# The network is fixed when the app is built, never chosen at runtime. Testnet is the default so
+# `cargo run` stays on test coins; build mainnet with `--no-default-features --features mainnet`.
+[features]
+default = ["testnet"]
+testnet = []
+mainnet = []
 
 [dependencies]
 freya = { version = "0.6.0-alpha.1", features = [

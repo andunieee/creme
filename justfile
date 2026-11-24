@@ -1,6 +1,10 @@
-# Run the desktop app.
+# Run the desktop app on Liquid testnet (the default network).
 desktop:
     cargo run
+
+# Run the desktop app on Liquid mainnet.
+desktop-mainnet:
+    cargo run --no-default-features --features mainnet
 
 # Build the Android app and install it on every connected adb device.
 android:

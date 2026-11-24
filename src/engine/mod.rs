@@ -260,21 +260,13 @@ impl Engine {
 mod tests {
     use super::*;
 
-    fn testnet() -> Chain {
-        Chain {
-            id: cassis_core::NetworkId("liquid::testnet".into()),
-            lwk: lwk_wollet::Network::TestnetLiquid,
-            esplora_url: cassis_networks::liquid::TESTNET_ESPLORA_URL.into(),
-        }
-    }
-
     /// A fresh wallet syncs against the public testnet esplora and shows an address. Run with
     /// `cargo test --lib -- --ignored --nocapture engine_smoke`.
     #[test]
     #[ignore = "needs the network"]
     fn engine_smoke() {
         let dir = std::env::temp_dir().join(format!("creme-smoke-{}", store::unix_now()));
-        let engine = Engine::start(&dir, testnet()).expect("start");
+        let engine = Engine::start(&dir, Chain::testnet()).expect("start");
         engine.run_blocking(engine.sync()).expect("sync");
         let (address, index) = engine.run_blocking(engine.address()).expect("address");
         println!("fund {address} (#{index})");

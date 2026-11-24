@@ -65,36 +65,42 @@ const LOCKUP_DUST_SATS: u64 = (78 + 67) * 3;
 pub struct Chain {
     pub id: NetworkId,
     pub lwk: LwkNetwork,
-    pub esplora_url: String,
+    pub esplora_url: &'static str,
 }
 
+#[cfg(all(feature = "mainnet", feature = "testnet"))]
+compile_error!(
+    "build for one network: `--features testnet` or `--no-default-features --features mainnet`"
+);
+#[cfg(not(any(feature = "mainnet", feature = "testnet")))]
+compile_error!(
+    "build for a network: `--features testnet` or `--no-default-features --features mainnet`"
+);
+
 impl Chain {
-    /// `liquid`, or `liquid::testnet` when `$CREME_NETWORK` is `testnet`. `$CREME_ESPLORA_URL`
-    /// replaces the public esplora.
-    pub fn from_env() -> Result<Self, String> {
-        let testnet = match std::env::var("CREME_NETWORK").as_deref() {
-            Err(_) | Ok("" | "liquid" | "mainnet") => false,
-            Ok("testnet" | "liquid::testnet") => true,
-            Ok(other) => return Err(format!("unknown network '{other}': use liquid or testnet")),
-        };
-        let (id, lwk, url) = if testnet {
-            (
-                "liquid::testnet",
-                LwkNetwork::TestnetLiquid,
-                cassis_liquid::TESTNET_ESPLORA_URL,
-            )
+    /// The Liquid this build is for: the network is a Cargo feature, never a setting.
+    pub fn built() -> Self {
+        if cfg!(feature = "mainnet") {
+            Self::mainnet()
         } else {
-            (
-                "liquid",
-                LwkNetwork::Liquid,
-                cassis_liquid::MAINNET_ESPLORA_URL,
-            )
-        };
-        Ok(Self {
-            id: NetworkId(id.into()),
-            lwk,
-            esplora_url: std::env::var("CREME_ESPLORA_URL").unwrap_or_else(|_| url.to_owned()),
-        })
+            Self::testnet()
+        }
+    }
+
+    pub fn mainnet() -> Self {
+        Self {
+            id: NetworkId("liquid".into()),
+            lwk: LwkNetwork::Liquid,
+            esplora_url: cassis_liquid::MAINNET_ESPLORA_URL,
+        }
+    }
+
+    pub fn testnet() -> Self {
+        Self {
+            id: NetworkId("liquid::testnet".into()),
+            lwk: LwkNetwork::TestnetLiquid,
+            esplora_url: cassis_liquid::TESTNET_ESPLORA_URL,
+        }
     }
 
     pub fn is_mainnet(&self) -> bool {
@@ -226,7 +232,7 @@ impl LiquidWallet {
         let snapshot = Snapshot::of(&wollet)?;
         Ok(Self {
             snapshot: std::sync::Mutex::new(Arc::new(snapshot)),
-            esplora: Mutex::new(EsploraClient::new(network, &chain.esplora_url)),
+            esplora: Mutex::new(EsploraClient::new(network, chain.esplora_url)),
             chain,
             signer,
             fingerprint,
@@ -868,19 +874,11 @@ mod tests {
 
     const PHRASE: &str = "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about";
 
-    fn chain() -> Chain {
-        Chain {
-            id: NetworkId("liquid::testnet".into()),
-            lwk: LwkNetwork::TestnetLiquid,
-            esplora_url: cassis_liquid::TESTNET_ESPLORA_URL.into(),
-        }
-    }
-
     fn wallet(name: &str) -> LiquidWallet {
         let dir = std::env::temp_dir().join(format!("creme-liquid-{name}-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let db = super::super::store::open(&dir.join("creme.redb")).unwrap();
-        LiquidWallet::open(chain(), PHRASE, &dir.join("liquid"), db).unwrap()
+        LiquidWallet::open(Chain::testnet(), PHRASE, &dir.join("liquid"), db).unwrap()
     }
 
     #[test]
@@ -903,12 +901,8 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("creme-liquid-main-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let db = super::super::store::open(&dir.join("creme.redb")).unwrap();
-        let main_chain = Chain {
-            id: NetworkId("liquid".into()),
-            lwk: LwkNetwork::Liquid,
-            esplora_url: cassis_liquid::MAINNET_ESPLORA_URL.into(),
-        };
-        let mainnet = LiquidWallet::open(main_chain, PHRASE, &dir.join("liquid"), db).unwrap();
+        let mainnet =
+            LiquidWallet::open(Chain::mainnet(), PHRASE, &dir.join("liquid"), db).unwrap();
         let (theirs, _) = mainnet.address();
         assert!(theirs.starts_with("lq1"));
         assert!(mainnet.recipient(&theirs).is_ok());

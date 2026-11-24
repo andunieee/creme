@@ -113,16 +113,6 @@ pub fn parse(text: &str, chain: &Chain) -> Option<Result<PaymentRequest, String>
 #[cfg(test)]
 mod tests {
     use super::*;
-    use cassis_core::NetworkId;
-    use lwk_wollet::Network;
-
-    fn testnet() -> Chain {
-        Chain {
-            id: NetworkId("liquid::testnet".into()),
-            lwk: Network::TestnetLiquid,
-            esplora_url: String::new(),
-        }
-    }
 
     const ADDRESS: &str = "tlq1qqvyernlr77e8ap4we263gn47gqpzutg45dtl578820v6vhtppt6sl53uj80xxvfrjujg8qn7qtgfxuh23q807vvs0mdzdhuyd";
 
@@ -138,7 +128,7 @@ mod tests {
 
     #[test]
     fn reads_bare_addresses_and_links() {
-        let chain = testnet();
+        let chain = Chain::testnet();
         let bare = parse(ADDRESS, &chain).unwrap().unwrap();
         assert_eq!(bare.address, ADDRESS);
         assert_eq!(bare.amount_sat, None);
@@ -153,24 +143,20 @@ mod tests {
 
     #[test]
     fn refuses_other_assets_and_chains() {
-        let chain = testnet();
+        let chain = Chain::testnet();
         let usdt = format!(
             "liquidtestnet:{ADDRESS}?amount=1&assetid={}",
             "ab".repeat(32)
         );
         assert!(parse(&usdt, &chain).unwrap().is_err());
 
-        let mainnet = Chain {
-            id: NetworkId("liquid".into()),
-            lwk: Network::Liquid,
-            esplora_url: String::new(),
-        };
+        let mainnet = Chain::mainnet();
         assert!(parse(ADDRESS, &mainnet).unwrap().is_err());
     }
 
     #[test]
     fn leaves_other_text_alone() {
-        let chain = testnet();
+        let chain = Chain::testnet();
         assert_eq!(parse("cop://abc", &chain), None);
         assert_eq!(parse("{\"invoice\":1}", &chain), None);
         assert!(parse("liquidtestnet:nonsense", &chain).unwrap().is_err());
