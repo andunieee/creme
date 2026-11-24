@@ -8,20 +8,20 @@ use crate::{
     state::{Refresh, SelectedTx},
 };
 
-/// Liquid's teal: what can be pressed, and money coming in.
-pub const ACCENT: Color = Color::from_rgb(20, 184, 166);
-/// A lighter teal, on cassis surfaces.
-pub const ACCENT_LIGHT: Color = Color::from_rgb(94, 234, 212);
-/// The purple of crème de cassis, deep and bright.
-pub const CASSIS_DEEP: Color = Color::from_rgb(58, 11, 66);
-pub const CASSIS: Color = Color::from_rgb(122, 31, 120);
-pub const CASSIS_BRIGHT: Color = Color::from_rgb(194, 123, 203);
+/// Liquid's teal: emphasis and money coming in.
+pub const ACCENT: Color = Color::from_rgb(46, 196, 182);
+/// A softer mint-teal for emphasis on dark cassis cards.
+pub const ACCENT_LIGHT: Color = Color::from_rgb(126, 232, 218);
+/// The purple of crème de cassis: dark plum, rich berry, and soft lavender-rose.
+pub const CASSIS_DEEP: Color = Color::from_rgb(56, 16, 48);
+pub const CASSIS: Color = Color::from_rgb(107, 30, 92);
+pub const CASSIS_BRIGHT: Color = Color::from_rgb(189, 123, 178);
 pub const POSITIVE: Color = ACCENT;
-pub const NEGATIVE: Color = Color::from_rgb(255, 107, 129);
+pub const NEGATIVE: Color = Color::from_rgb(242, 95, 118);
 /// Money that left: told apart from [`NEGATIVE`], which is for what failed.
 pub const OUTGOING: Color = CASSIS_BRIGHT;
 /// What is not final yet.
-pub const PENDING: Color = Color::from_rgb(244, 183, 92);
+pub const PENDING: Color = Color::from_rgb(240, 178, 84);
 
 /// The logo: a bottle of crème de cassis whose liqueur makes a Liquid wave.
 pub const LOGO: &[u8] = include_bytes!("../assets/logo.svg");
@@ -82,9 +82,9 @@ pub fn round_action(
 ) -> Rect {
     let colors = palette();
     let (background, foreground) = if primary {
-        (Fill::from(ACCENT), colors.background)
+        (Fill::from(ACCENT), Color::from_rgb(18, 9, 20))
     } else {
-        (Fill::from(colors.surface_secondary), ACCENT)
+        (Fill::from(colors.surface_secondary), colors.text_primary)
     };
     rect()
         .width(Size::flex(1.))
@@ -98,6 +98,14 @@ pub fn round_action(
                 .height(Size::px(56.))
                 .corner_radius(28.)
                 .background(background)
+                .maybe(!primary, |el| {
+                    el.border(
+                        Border::new()
+                            .fill(colors.border)
+                            .width(1.)
+                            .alignment(BorderAlignment::Inner),
+                    )
+                })
                 .center()
                 .child(icon(glyph, 24., foreground)),
         )
@@ -376,7 +384,7 @@ pub fn qr_svg(data: &str) -> Option<Bytes> {
     let image = code
         .render::<svg::Color>()
         .quiet_zone(true)
-        .dark_color(svg::Color("#1E0726"))
+        .dark_color(svg::Color("#220C21"))
         .light_color(svg::Color("#ffffff"))
         .build();
     Some(Bytes::from(image))
@@ -406,7 +414,7 @@ impl Component for QrCard {
                 rect()
                     .padding(6.)
                     .corner_radius(30.)
-                    .background(CASSIS)
+                    .background(colors.primary)
                     .child(
                         rect()
                             .padding(12.)
@@ -489,8 +497,12 @@ pub fn segmented<T: Clone + PartialEq + 'static>(
                 .corner_radius(12.)
                 .center()
                 .maybe(selected, |el| {
-                    el.background(CASSIS)
-                        .shadow(Shadow::new().y(3.).blur(10.).color(CASSIS.with_a(110)))
+                    el.background(colors.primary).shadow(
+                        Shadow::new()
+                            .y(3.)
+                            .blur(10.)
+                            .color(colors.primary.with_a(90)),
+                    )
                 })
                 .cursor(CursorIcon::Pointer)
                 .on_press(move |_| state.set(value.clone()))

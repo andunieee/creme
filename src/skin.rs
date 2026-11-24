@@ -50,14 +50,28 @@ impl Skin for CremeSkin {
     }
 
     fn input(&self, props: InputProps) -> Element {
+        let colors = palette();
         let on_submit = props.on_submit;
         Input::new(WritableSetter::new(props.value, props.on_change))
-            .filled()
             .placeholder(props.placeholder)
             .multiline(props.multiline)
             .enabled(props.enabled)
             .on_submit(move |text: String| on_submit.call(text))
             .width(Size::fill())
+            .theme_colors(
+                InputColorsThemePartial::new()
+                    .background(colors.surface_tertiary)
+                    .focus_background(colors.background)
+                    .border_fill(colors.border)
+                    .focus_border_fill(ACCENT)
+                    .color(colors.text_primary)
+                    .placeholder_color(colors.text_placeholder),
+            )
+            .theme_layout(
+                InputLayoutThemePartial::new()
+                    .corner_radius(CornerRadius::new_all(14.))
+                    .padding(Gaps::new(11., 14., 11., 14.)),
+            )
             .into_element()
     }
 
@@ -139,8 +153,8 @@ impl Component for SkinButton {
         let colors = palette();
         let mut hovering = use_state(|| false);
         let (background, hover, text) = match self.variant {
-            ButtonVariant::Primary => (ACCENT, ACCENT.with_a(215), colors.background),
-            ButtonVariant::Danger => (NEGATIVE, NEGATIVE.with_a(215), colors.background),
+            ButtonVariant::Primary => (colors.primary, colors.tertiary, colors.text_inverse),
+            ButtonVariant::Danger => (NEGATIVE, NEGATIVE.with_a(215), Color::WHITE),
             ButtonVariant::Secondary => (
                 colors.surface_primary,
                 colors.surface_primary.with_a(200),

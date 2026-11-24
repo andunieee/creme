@@ -5,26 +5,26 @@
     </clipPath>
   </defs>
   <!-- cork -->
-  <rect x="55" y="6" width="18" height="18" rx="4" fill="#14B8A6"/>
-  <rect x="55" y="11" width="18" height="3" fill="#0F766E"/>
-  <rect x="51" y="21" width="26" height="7" rx="3.5" fill="#2DD4BF"/>
+  <rect x="55" y="6" width="18" height="18" rx="4" fill="#2EC4B6"/>
+  <rect x="55" y="11" width="18" height="3" fill="#1F8A80"/>
+  <rect x="51" y="21" width="26" height="7" rx="3.5" fill="#7EE8DA"/>
   <!-- glass -->
-  <path d="M53 26 h22 v14 c0 7 20 13 20 32 v38 a10 10 0 0 1 -10 10 h-42 a10 10 0 0 1 -10 -10 v-38 c0 -19 20 -25 20 -32 z" fill="#3A0B42"/>
+  <path d="M53 26 h22 v14 c0 7 20 13 20 32 v38 a10 10 0 0 1 -10 10 h-42 a10 10 0 0 1 -10 -10 v-38 c0 -19 20 -25 20 -32 z" fill="#381030"/>
   <g clip-path="url(#body)">
     <!-- the liqueur, its surface a Liquid wave -->
-    <path d="M20 64 q11 -7 22 0 t22 0 t22 0 t22 0 V130 H20 z" fill="#7A1F78"/>
-    <path d="M20 64 q11 -7 22 0 t22 0 t22 0 t22 0" fill="none" stroke="#5EEAD4" stroke-width="4" stroke-linecap="round"/>
+    <path d="M20 64 q11 -7 22 0 t22 0 t22 0 t22 0 V130 H20 z" fill="#6B1E5C"/>
+    <path d="M20 64 q11 -7 22 0 t22 0 t22 0 t22 0" fill="none" stroke="#7EE8DA" stroke-width="4" stroke-linecap="round"/>
     <!-- shine -->
     <rect x="39" y="50" width="5" height="58" rx="2.5" fill="#FFFFFF" opacity="0.16"/>
   </g>
   <!-- rim of the glass -->
-  <path d="M53 26 h22 v14 c0 7 20 13 20 32 v38 a10 10 0 0 1 -10 10 h-42 a10 10 0 0 1 -10 -10 v-38 c0 -19 20 -25 20 -32 z" fill="none" stroke="#C27BCB" stroke-opacity="0.45" stroke-width="2"/>
+  <path d="M53 26 h22 v14 c0 7 20 13 20 32 v38 a10 10 0 0 1 -10 10 h-42 a10 10 0 0 1 -10 -10 v-38 c0 -19 20 -25 20 -32 z" fill="none" stroke="#BD7BB2" stroke-opacity="0.45" stroke-width="2"/>
   <!-- label with a cassis berry cluster -->
-  <rect x="44" y="78" width="40" height="28" rx="7" fill="#F4ECF7"/>
-  <path d="M64 84 q5 -6 12 -4 q-4 6 -12 4 z" fill="#14B8A6"/>
-  <circle cx="64" cy="88" r="4.6" fill="#3A0B42"/>
-  <circle cx="58.5" cy="96" r="4.6" fill="#5A1663"/>
-  <circle cx="69.5" cy="96" r="4.6" fill="#7A1F78"/>
+  <rect x="44" y="78" width="40" height="28" rx="7" fill="#F7F2F8"/>
+  <path d="M64 84 q5 -6 12 -4 q-4 6 -12 4 z" fill="#2EC4B6"/>
+  <circle cx="64" cy="88" r="4.6" fill="#381030"/>
+  <circle cx="58.5" cy="96" r="4.6" fill="#521646"/>
+  <circle cx="69.5" cy="96" r="4.6" fill="#6B1E5C"/>
   <circle cx="62.5" cy="86.5" r="1.2" fill="#FFFFFF" opacity="0.5"/>
   <circle cx="57" cy="94.5" r="1.2" fill="#FFFFFF" opacity="0.5"/>
   <circle cx="68" cy="94.5" r="1.2" fill="#FFFFFF" opacity="0.5"/>

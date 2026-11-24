@@ -22,30 +22,50 @@ pub fn wallet_theme(dark: bool) -> Theme {
     theme.name = if dark { "dark" } else { "light" };
     theme.colors = if dark {
         ColorsSheet {
-            primary: ACCENT,
-            secondary: CASSIS,
-            tertiary: CASSIS_BRIGHT,
-            background: Color::from_rgb(17, 7, 21),
-            surface_primary: Color::from_rgb(62, 30, 72),
-            surface_secondary: Color::from_rgb(34, 15, 42),
-            surface_tertiary: Color::from_rgb(26, 11, 32),
-            border: Color::from_rgb(58, 30, 68),
-            text_secondary: Color::from_rgb(178, 156, 188),
+            // In night mode the UI sits on deep cassis plum; primary controls are rich cassis
+            // berry, and teal (`ACCENT`) is reserved for emphasis.
+            primary: CASSIS,
+            secondary: CASSIS_DEEP,
+            tertiary: Color::from_rgb(132, 42, 114),
+            text_inverse: Color::WHITE,
+            background: Color::from_rgb(18, 9, 20),
+            surface_primary: Color::from_rgb(66, 32, 66),
+            surface_secondary: Color::from_rgb(33, 18, 36),
+            surface_tertiary: Color::from_rgb(24, 12, 27),
+            border: Color::from_rgb(62, 34, 66),
+            border_focus: ACCENT,
+            text_primary: Color::from_rgb(246, 238, 248),
+            text_secondary: Color::from_rgb(174, 148, 180),
+            text_placeholder: Color::from_rgb(118, 94, 124),
             text_highlight: ACCENT,
+            success: POSITIVE,
+            warning: PENDING,
+            error: NEGATIVE,
+            info: ACCENT,
             ..DARK_COLORS
         }
     } else {
         ColorsSheet {
-            primary: ACCENT,
+            // In day mode the surfaces are soft lilac-cream and the UI uses deep cassis purple
+            // for primary controls and cards, inverted from night mode.
+            primary: CASSIS_DEEP,
             secondary: CASSIS,
-            tertiary: CASSIS_BRIGHT,
-            background: Color::from_rgb(247, 242, 249),
-            surface_primary: Color::from_rgb(226, 210, 233),
+            tertiary: Color::from_rgb(90, 26, 78),
+            text_inverse: Color::WHITE,
+            background: Color::from_rgb(247, 242, 248),
+            surface_primary: Color::from_rgb(225, 211, 229),
             surface_secondary: Color::WHITE,
-            surface_tertiary: Color::from_rgb(238, 228, 243),
-            border: Color::from_rgb(229, 216, 236),
-            text_secondary: Color::from_rgb(108, 84, 120),
+            surface_tertiary: Color::from_rgb(238, 229, 241),
+            border: Color::from_rgb(221, 207, 226),
+            border_focus: ACCENT,
+            text_primary: Color::from_rgb(34, 12, 33),
+            text_secondary: Color::from_rgb(112, 84, 114),
+            text_placeholder: Color::from_rgb(156, 134, 158),
             text_highlight: ACCENT,
+            success: Color::from_rgb(13, 148, 136),
+            warning: Color::from_rgb(217, 119, 6),
+            error: Color::from_rgb(225, 29, 72),
+            info: Color::from_rgb(13, 148, 136),
             ..LIGHT_COLORS
         }
     };
@@ -316,8 +336,13 @@ impl Component for Dock {
                                 .height(Size::px(54.))
                                 .corner_radius(27.)
                                 .center()
-                                .background(if scanning { ACCENT } else { CASSIS })
-                                .shadow(Shadow::new().y(4.).blur(14.).color(ACCENT.with_a(90)))
+                                .background(if scanning { ACCENT } else { colors.primary })
+                                .shadow(
+                                    Shadow::new()
+                                        .y(4.)
+                                        .blur(14.)
+                                        .color((if scanning { ACCENT } else { colors.primary }).with_a(90)),
+                                )
                                 .cursor(CursorIcon::Pointer)
                                 .on_press(|_| go(Route::Pay))
                                 .child(icon(lucide::scan_line(), 26., Color::WHITE)),

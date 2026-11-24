@@ -173,7 +173,7 @@ impl Component for SendScreen {
                             .padding(22.)
                             .spacing(10.)
                             .corner_radius(26.)
-                            .background(CASSIS)
+                            .background(colors.primary)
                             .cross_align(Alignment::center())
                             .child(
                                 label()

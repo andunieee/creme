@@ -192,6 +192,7 @@ struct BalanceCard {
 
 impl Component for BalanceCard {
     fn render(&self) -> impl IntoElement {
+        let colors = palette();
         let white = Color::WHITE;
         let soft = Color::WHITE.with_a(190);
         let (balance, locked, synced, count) = match &self.coins {
@@ -212,8 +213,8 @@ impl Component for BalanceCard {
             .padding(22.)
             .spacing(16.)
             .corner_radius(28.)
-            .background(CASSIS)
-            .shadow(Shadow::new().y(10.).blur(30.).color(CASSIS.with_a(110)))
+            .background(colors.primary)
+            .shadow(Shadow::new().y(10.).blur(30.).color(colors.primary.with_a(100)))
             .child(
                 rect()
                     .horizontal()
