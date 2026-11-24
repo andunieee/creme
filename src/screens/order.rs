@@ -321,7 +321,12 @@ impl Component for PayCard {
                     .content(Content::flex())
                     .spacing(10.)
                     .cross_align(Alignment::center())
-                    .child(icon_badge(lucide::grape(), 38., Color::WHITE, colors.primary))
+                    .child(icon_badge(
+                        lucide::grape(),
+                        38.,
+                        Color::WHITE,
+                        colors.primary,
+                    ))
                     .child(
                         label()
                             .width(Size::flex(1.))

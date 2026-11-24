@@ -337,12 +337,9 @@ impl Component for Dock {
                                 .corner_radius(27.)
                                 .center()
                                 .background(if scanning { ACCENT } else { colors.primary })
-                                .shadow(
-                                    Shadow::new()
-                                        .y(4.)
-                                        .blur(14.)
-                                        .color((if scanning { ACCENT } else { colors.primary }).with_a(90)),
-                                )
+                                .shadow(Shadow::new().y(4.).blur(14.).color(
+                                    (if scanning { ACCENT } else { colors.primary }).with_a(90),
+                                ))
                                 .cursor(CursorIcon::Pointer)
                                 .on_press(|_| go(Route::Pay))
                                 .child(icon(lucide::scan_line(), 26., Color::WHITE)),

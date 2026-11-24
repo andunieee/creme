@@ -69,7 +69,11 @@ impl Component for SettingsScreen {
                             .width(Size::fill())
                             .padding((12., 0.))
                             .spacing(10.)
-                            .child(Input::new(relays).width(Size::fill()).placeholder("nos.lol, relay.primal.net"))
+                            .child(
+                                Input::new(relays)
+                                    .width(Size::fill())
+                                    .placeholder("nos.lol, relay.primal.net"),
+                            )
                             .maybe_child(relay_message.read().clone().map(|m| match m {
                                 Ok(text) => notice(text, POSITIVE),
                                 Err(text) => notice(text, NEGATIVE),
@@ -89,11 +93,16 @@ impl Component for SettingsScreen {
                                                 move |_| {
                                                     let list: Vec<String> = relays
                                                         .read()
-                                                        .split(|c: char| c == ',' || c.is_whitespace())
+                                                        .split(|c: char| {
+                                                            c == ',' || c.is_whitespace()
+                                                        })
                                                         .filter_map(normalize_relay)
                                                         .collect();
-                                                    relay_message
-                                                        .set(Some(engine.set_relays(list).map(|_| "Saved.".to_owned())));
+                                                    relay_message.set(Some(
+                                                        engine
+                                                            .set_relays(list)
+                                                            .map(|_| "Saved.".to_owned()),
+                                                    ));
                                                 }
                                             })
                                             .child("Save"),
@@ -118,7 +127,10 @@ impl Component for SettingsScreen {
                         "About this wallet",
                         rect()
                             .width(Size::fill())
-                            .child(kv_row("Network", format!("{} ({})", chain.name(), chain.id)))
+                            .child(kv_row(
+                                "Network",
+                                format!("{} ({})", chain.name(), chain.id),
+                            ))
                             .child(divider())
                             .child(kv_row("Chain data", chain.esplora_url))
                             .child(divider())

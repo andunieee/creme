@@ -214,7 +214,12 @@ impl Component for BalanceCard {
             .spacing(16.)
             .corner_radius(28.)
             .background(colors.primary)
-            .shadow(Shadow::new().y(10.).blur(30.).color(colors.primary.with_a(100)))
+            .shadow(
+                Shadow::new()
+                    .y(10.)
+                    .blur(30.)
+                    .color(colors.primary.with_a(100)),
+            )
             .child(
                 rect()
                     .horizontal()
