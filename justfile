@@ -6,8 +6,12 @@ desktop:
 desktop-mainnet:
     cargo run --no-default-features --features mainnet
 
+# Build a release APK in android/app/build/outputs/apk/release (network: mainnet or testnet).
+apk network="testnet":
+    cd android && ./gradlew :app:assembleRelease -Pnetwork={{network}}
+
 # Build the Android app and install it on every connected adb device.
-android:
+android network="testnet":
     #!/usr/bin/env bash
     set -euo pipefail
 
@@ -17,7 +21,7 @@ android:
 
     rustup target add aarch64-linux-android x86_64-linux-android
 
-    ./android/gradlew -p android assembleDebug
+    ./android/gradlew -p android assembleDebug -Pnetwork={{network}} -PrustAbis=arm64-v8a,x86_64
 
     apk="android/app/build/outputs/apk/debug/app-debug.apk"
     if [[ ! -f "$apk" ]]; then
