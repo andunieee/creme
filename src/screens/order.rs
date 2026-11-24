@@ -71,11 +71,12 @@ impl Component for OrderScreen {
             }
         };
 
-        let (name, endpoint, via_relay) = {
+        let (name, endpoint) = {
             let mut s = session.borrow_mut();
-            let name = s.name();
-            (name, s.uri().endpoint.clone(), s.uri().relay.is_some())
+            (s.name(), s.uri().endpoint.clone())
         };
+        // Show what the server calls itself; its key is the fallback.
+        let server = name.clone().unwrap_or_else(|| fmt::short(&endpoint));
         let colors = palette();
 
         rect()
@@ -94,7 +95,6 @@ impl Component for OrderScreen {
                             .padding((0., 16., 24., 16.))
                             .spacing(14.)
                             .child(
-                                // What identifies a server is its key, not what it calls itself.
                                 rect()
                                     .horizontal()
                                     .width(Size::fill())
@@ -106,11 +106,7 @@ impl Component for OrderScreen {
                                             .font_size(12.)
                                             .color(colors.text_secondary)
                                             .max_lines(1)
-                                            .text(format!(
-                                                "Server {}{}",
-                                                fmt::short(&endpoint),
-                                                if via_relay { " · custom relay" } else { "" }
-                                            )),
+                                            .text(format!("Server {server}")),
                                     ),
                             )
                             .child(

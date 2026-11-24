@@ -51,12 +51,6 @@ impl Component for SettingsScreen {
                             .width(Size::fill())
                             .padding((12., 0.))
                             .spacing(10.)
-                            .child(
-                                label()
-                                    .font_size(13.)
-                                    .color(palette().text_secondary)
-                                    .text("It recovers your L-BTC and your Cassis identity. Write it down, and keep it to yourself."),
-                            )
                             .child(if show_phrase() {
                                 SelectableText::new().span(phrase).into_element()
                             } else {
@@ -140,13 +134,7 @@ impl Component for SettingsScreen {
                             .padding((8., 0.))
                             .spacing(6.)
                             .center()
-                            .child(logo(56.))
-                            .child(
-                                label()
-                                    .font_size(12.)
-                                    .color(palette().text_secondary)
-                                    .text("Crème · Liquid, with a dash of Cassis"),
-                            ),
+                            .child(logo(56.)),
                     ),
             )
     }

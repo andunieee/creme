@@ -148,9 +148,6 @@ impl Component for SendScreen {
                         presets: PRESETS,
                         all: Some(send_all),
                     })
-                    .maybe(send_all(), |el| {
-                        el.child(notice("The whole balance goes, less the fee.", ACCENT))
-                    })
                     .maybe_child(error.read().clone().map(|e| notice(e, NEGATIVE)))
                     .child(
                         wide_button(if busy() {
