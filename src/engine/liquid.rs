@@ -24,7 +24,7 @@ use lwk_signer::SwSigner;
 use lwk_wollet::{
     ExternalUtxo, FileStore, Network as LwkNetwork, WalletTx, WalletTxOut, Wollet, WolletBuilder,
     WolletDescriptor,
-    clients::asyncr::EsploraClient,
+    clients::asyncr::{EsploraClient, WaterfallsClient},
     elements::{
         Address, AssetId, LockTime, OutPoint, Sequence, Transaction, TxInWitness, TxOut,
         TxOutSecrets, Txid,
@@ -65,7 +65,10 @@ const LOCKUP_DUST_SATS: u64 = (78 + 67) * 3;
 pub struct Chain {
     pub id: NetworkId,
     pub lwk: LwkNetwork,
+    /// Esplora, for broadcasts, transactions and the tip.
     pub esplora_url: &'static str,
+    /// Waterfalls, for syncs: the history of the whole descriptor in one request.
+    pub waterfalls_url: &'static str,
 }
 
 #[cfg(all(feature = "mainnet", feature = "testnet"))]
@@ -92,6 +95,7 @@ impl Chain {
             id: NetworkId("liquid".into()),
             lwk: LwkNetwork::Liquid,
             esplora_url: cassis_liquid::MAINNET_ESPLORA_URL,
+            waterfalls_url: cassis_liquid::MAINNET_WATERFALLS_URL,
         }
     }
 
@@ -100,6 +104,7 @@ impl Chain {
             id: NetworkId("liquid::testnet".into()),
             lwk: LwkNetwork::TestnetLiquid,
             esplora_url: cassis_liquid::TESTNET_ESPLORA_URL,
+            waterfalls_url: cassis_liquid::TESTNET_WATERFALLS_URL,
         }
     }
 
@@ -153,6 +158,7 @@ pub(crate) struct LiquidWallet {
     /// Held while syncing, so that two syncs do not run at once.
     syncing: Mutex<()>,
     esplora: Mutex<EsploraClient>,
+    waterfalls: Mutex<WaterfallsClient>,
     http: reqwest::Client,
     db: Arc<Db>,
     /// What the wallet held at its last sync, for the screens.
@@ -233,6 +239,7 @@ impl LiquidWallet {
         Ok(Self {
             snapshot: std::sync::Mutex::new(Arc::new(snapshot)),
             esplora: Mutex::new(EsploraClient::new(network, chain.esplora_url)),
+            waterfalls: Mutex::new(WaterfallsClient::new(network, chain.waterfalls_url)),
             chain,
             signer,
             fingerprint,
@@ -250,15 +257,16 @@ impl LiquidWallet {
         *self.chain.lwk.policy_asset()
     }
 
-    /// Bring the wallet up to the chain.
+    /// Bring the wallet up to the chain, over waterfalls: a scan over esplora asks for every
+    /// batch of addresses and is soon rate-limited.
     ///
-    /// The scan holds the wallet for as long as it talks to esplora, so what the screens read
+    /// The scan holds the wallet for as long as it talks to waterfalls, so what the screens read
     /// comes from the [`Snapshot`] taken after it, never from the wallet itself.
     pub async fn sync(&self) -> Result<(), String> {
         let _syncing = self.syncing.lock().await;
         let update = {
             let wollet = self.wollet.lock().await;
-            self.esplora
+            self.waterfalls
                 .lock()
                 .await
                 .full_scan(&wollet)

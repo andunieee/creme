@@ -131,6 +131,8 @@ impl Component for SettingsScreen {
                             .child(divider())
                             .child(kv_row("Chain data", chain.esplora_url))
                             .child(divider())
+                            .child(kv_row("Wallet sync", chain.waterfalls_url))
+                            .child(divider())
                             .child(field("Cassis node", engine.node_id()))
                             .child(divider())
                             .child(field("Data", engine.data_dir().display().to_string())),

@@ -260,7 +260,7 @@ impl Engine {
 mod tests {
     use super::*;
 
-    /// A fresh wallet syncs against the public testnet esplora and shows an address. Run with
+    /// A fresh wallet syncs against the public testnet waterfalls and shows an address. Run with
     /// `cargo test --lib -- --ignored --nocapture engine_smoke`.
     #[test]
     #[ignore = "needs the network"]
