@@ -2,7 +2,7 @@
 //!
 //! LWK keeps the chain: the wallet's transactions and coins. This keeps what the chain does not
 //! say: the Cassis payments, which chain transactions each one made, the COP sessions that were
-//! opened and the settings.
+//! opened, the servers they were with and the settings.
 
 pub use schema::*;
 
@@ -114,6 +114,23 @@ pub mod schema {
         pub name: Option<String>,
         #[index]
         pub last_opened: u64,
+    }
+
+    /// A COP server as it described itself, kept for the services on the home screen.
+    #[entity]
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct CopServer {
+        /// The `cop://` URI its flows are opened with.
+        #[id(String)]
+        pub uri: CopServerUri,
+        pub name: Option<String>,
+        /// Where its icon is, and the image fetched from there.
+        pub icon_url: Option<String>,
+        pub icon: Option<Vec<u8>>,
+        /// Whether its URI starts one flow only: an order, not a service.
+        pub single_use: bool,
+        /// Whether it is pinned to the home screen.
+        pub pinned: bool,
     }
 
     /// A setting, as JSON.

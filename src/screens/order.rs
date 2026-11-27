@@ -2,7 +2,7 @@ use std::{cell::RefCell, pin::pin, rc::Rc, time::Duration};
 
 use crate::skin::CremeSkin;
 use freya::{icons::lucide, prelude::*, router::RouterContext};
-use freya_cop::{CopEvent, CopSession, CopView, InvoiceOffer, InvoiceRequest};
+use freya_cop::{CopEvent, CopSession, CopView, InvoiceOffer, InvoiceRequest, Mode};
 use futures::future::{Either, select};
 
 use crate::{
@@ -168,6 +168,40 @@ impl Component for OrderScreen {
                         now.status = status;
                     }
                     if status == ReceivingStatus::Paid {
+                        bump(refresh);
+                    }
+                }
+            }
+        });
+
+        // What the server says of itself comes with its first messages: once it has, it is kept
+        // for the services on the home screen.
+        use_future({
+            let engine = engine.clone();
+            move || {
+                let session = order.session.read().clone();
+                let engine = engine.clone();
+                async move {
+                    let Some(session) = session else {
+                        return;
+                    };
+                    let metadata = loop {
+                        let found = {
+                            let mut s = session.borrow_mut();
+                            s.metadata().map(|m| (m, s.mode(), s.uri().to_string()))
+                        };
+                        if let Some(found) = found {
+                            break found;
+                        }
+                        async_io::Timer::after(Duration::from_secs(1)).await;
+                    };
+                    let (metadata, mode, uri) = metadata;
+                    let single_use = mode == Mode::SingleUse;
+                    if engine
+                        .note_server(uri, metadata.name, metadata.icon, single_use)
+                        .await
+                        .is_ok()
+                    {
                         bump(refresh);
                     }
                 }

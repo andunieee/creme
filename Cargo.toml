@@ -41,6 +41,7 @@ orangedb = "0.3.0"
 tokio = { version = "1", features = ["rt-multi-thread", "sync", "time", "macros"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+base64 = "0.22"
 bip39 = "2.2.2"
 lowercase-hex = "0.1"
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }

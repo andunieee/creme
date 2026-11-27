@@ -73,50 +73,6 @@ pub fn icon_badge(bytes: Bytes, size: f32, color: Color, background: Color) -> R
         .child(icon(bytes, size * 0.5, color))
 }
 
-/// A round action, its name under it.
-pub fn round_action(
-    glyph: Bytes,
-    text: &'static str,
-    primary: bool,
-    on_press: impl FnMut(Event<PressEventData>) + 'static,
-) -> Rect {
-    let colors = palette();
-    let (background, foreground) = if primary {
-        (Fill::from(ACCENT), Color::from_rgb(18, 9, 20))
-    } else {
-        (Fill::from(colors.surface_secondary), colors.text_primary)
-    };
-    rect()
-        .width(Size::flex(1.))
-        .spacing(8.)
-        .cross_align(Alignment::center())
-        .cursor(CursorIcon::Pointer)
-        .on_press(on_press)
-        .child(
-            rect()
-                .width(Size::px(56.))
-                .height(Size::px(56.))
-                .corner_radius(28.)
-                .background(background)
-                .maybe(!primary, |el| {
-                    el.border(
-                        Border::new()
-                            .fill(colors.border)
-                            .width(1.)
-                            .alignment(BorderAlignment::Inner),
-                    )
-                })
-                .center()
-                .child(icon(glyph, 24., foreground)),
-        )
-        .child(
-            label()
-                .font_size(13.)
-                .color(colors.text_secondary)
-                .text(text),
-        )
-}
-
 /// Screen title row, with an optional back button and something on its right.
 pub fn page_header(title: impl Into<String>, back: bool) -> Rect {
     let colors = palette();

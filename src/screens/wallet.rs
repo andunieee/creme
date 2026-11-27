@@ -1,18 +1,18 @@
-use freya::{icons::lucide, prelude::*, router::RouterContext};
+use freya::{icons::lucide, prelude::*};
 
 use crate::{
     app::{Route, go},
     engine::WalletCoins,
     fmt,
-    screens::{CoinPills, LockedPills},
+    screens::{CoinPills, LockedPills, Services},
     ui::*,
 };
 
 /// How many transactions the wallet screen shows.
 const RECENT: usize = 4;
 
-/// The home screen: the balance, what can be done with it, the coins that make it up and the
-/// latest activity.
+/// The home screen: the balance, the services, the coins that make it up and the latest
+/// activity.
 #[derive(PartialEq)]
 pub struct WalletScreen;
 
@@ -115,29 +115,7 @@ impl Component for WalletScreen {
                         syncing: syncing(),
                         on_sync: EventHandler::new(sync),
                     })
-                    .child(
-                        rect()
-                            .horizontal()
-                            .width(Size::fill())
-                            .content(Content::flex())
-                            .child(round_action(
-                                lucide::arrow_up_right(),
-                                "Send",
-                                false,
-                                |_| {
-                                    let _ = RouterContext::get().push(Route::Send);
-                                },
-                            ))
-                            .child(round_action(lucide::scan_line(), "Scan", true, |_| {
-                                go(Route::Pay)
-                            }))
-                            .child(round_action(
-                                lucide::arrow_down_left(),
-                                "Receive",
-                                false,
-                                |_| go(Route::Receive),
-                            )),
-                    )
+                    .child(Services)
                     .maybe_child(error.map(|e| notice(e, NEGATIVE)))
                     .maybe_child(held.as_ref().map(|held| {
                         rect()

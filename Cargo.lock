@@ -1733,6 +1733,7 @@ dependencies = [
  "async-channel",
  "async-io",
  "async-trait",
+ "base64 0.22.1",
  "bip39",
  "cassis-core",
  "cassis-networks",

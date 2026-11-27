@@ -9,6 +9,7 @@ mod coins;
 mod invoice;
 mod liquid;
 mod portal;
+mod services;
 pub mod store;
 mod transactions;
 mod uri;
@@ -29,6 +30,7 @@ pub use cassis::{PaidInvoice, PaymentNotes, PaymentOffer, RouteOption, normalize
 pub use coins::{CoinView, LockedHtlcView, WalletCoins};
 pub use liquid::{Chain, SendAmount, SendPreview};
 pub use portal::ReceiveLink;
+pub use services::ServiceView;
 pub use transactions::{TxDetail, TxKind, TxStatus, TxView};
 pub use uri::PaymentRequest;
 
