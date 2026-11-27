@@ -182,7 +182,7 @@ impl Component for WalletScreen {
     }
 }
 
-/// The balance on a cassis card, like the label of the bottle.
+/// The balance on a cassis card.
 #[derive(PartialEq)]
 struct BalanceCard {
     coins: Option<WalletCoins>,

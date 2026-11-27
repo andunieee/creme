@@ -242,6 +242,25 @@ pub fn kv_row(key: impl Into<String>, value: impl Into<String>) -> Rect {
         )
 }
 
+/// Opens `url` in the browser.
+pub fn open_url(url: String) {
+    #[cfg(target_os = "android")]
+    crate::android::open_url(&url);
+    #[cfg(not(target_os = "android"))]
+    std::thread::spawn(move || {
+        let opener = if cfg!(target_os = "macos") {
+            "open"
+        } else if cfg!(target_os = "windows") {
+            "explorer"
+        } else {
+            "xdg-open"
+        };
+        if let Err(e) = std::process::Command::new(opener).arg(&url).status() {
+            log::warn!("could not open {url}: {e}");
+        }
+    });
+}
+
 /// A long value under its name, wrapping rather than cut: hashes, addresses, txids.
 pub fn field(key: impl Into<String>, value: impl Into<String>) -> Rect {
     let colors = palette();

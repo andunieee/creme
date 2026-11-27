@@ -60,6 +60,59 @@ fn drop_mark(color: Color, glyph: Bytes) -> Rect {
         .child(icon(glyph, 13., color))
 }
 
+/// Whether `coin` is confirmed, its block opening `explorer`, and how it came.
+fn coin_state(coin: &CoinView, explorer: String) -> Rect {
+    let colors = palette();
+    let came_as = if coin.change {
+        format!("Change, address #{}", coin.index)
+    } else {
+        format!("Payment, address #{}", coin.index)
+    };
+    let confirmation = match coin.height {
+        Some(height) => rect()
+            .horizontal()
+            .child(label().font_size(14.).text("Confirmed in block "))
+            .child(
+                rect()
+                    .cursor(CursorIcon::Pointer)
+                    .on_press(move |_| open_url(explorer.clone()))
+                    .child(
+                        label()
+                            .font_size(14.)
+                            .font_weight(FontWeight::BOLD)
+                            .color(ACCENT)
+                            .text(fmt::group_thousands(height.into())),
+                    ),
+            ),
+        None => rect().child(label().font_size(14.).text("Unconfirmed")),
+    };
+    rect()
+        .horizontal()
+        .width(Size::fill())
+        .padding((11., 0.))
+        .spacing(12.)
+        .cross_align(Alignment::center())
+        .child(
+            label()
+                .font_size(14.)
+                .color(colors.text_secondary)
+                .text("State"),
+        )
+        .child(
+            rect()
+                .width(Size::flex(1.))
+                .spacing(2.)
+                .cross_align(Alignment::end())
+                .child(confirmation)
+                .child(
+                    label()
+                        .font_size(12.)
+                        .color(colors.text_secondary)
+                        .text(came_as),
+                ),
+        )
+}
+
 /// Pills side by side, wrapping onto the next line at the edge.
 fn pills(children: Vec<Element>) -> Rect {
     rect()
@@ -87,30 +140,9 @@ impl Component for CoinPills {
             .iter()
             .find(|c| Some(&c.outpoint) == current.as_ref())
             .map(|c| {
-                let txid = c.outpoint.split(':').next().unwrap_or_default().to_owned();
                 card(vec![
                     kv_row("Amount", fmt::sats(c.amount_sat)),
-                    kv_row(
-                        "State",
-                        match c.height {
-                            Some(height) => format!(
-                                "Confirmed in block {}",
-                                fmt::group_thousands(height.into())
-                            ),
-                            None => "Unconfirmed".to_owned(),
-                        },
-                    ),
-                    kv_row(
-                        "Came as",
-                        if c.change {
-                            format!("Change, address #{}", c.index)
-                        } else {
-                            format!("Payment, address #{}", c.index)
-                        },
-                    ),
-                    field("Address", c.address.clone()),
-                    field("Outpoint", c.outpoint.clone()),
-                    field("Explorer", engine.explorer_url(&txid)),
+                    coin_state(c, engine.explorer_output_url(&c.outpoint)),
                 ])
             });
 

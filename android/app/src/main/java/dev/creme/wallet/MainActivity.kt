@@ -2,9 +2,12 @@ package dev.creme.wallet
 
 import android.Manifest
 import android.app.NativeActivity
+import android.content.ActivityNotFoundException
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.util.Size
@@ -130,6 +133,14 @@ class MainActivity : NativeActivity() {
             bindCamera()
         } else {
             requestPermissions(arrayOf(Manifest.permission.CAMERA), CAMERA_REQUEST)
+        }
+    }
+
+    /** Opens `url` in the browser. Called from Rust. */
+    fun openUrl(url: String) = runOnUiThread {
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+        } catch (_: ActivityNotFoundException) {
         }
     }
 

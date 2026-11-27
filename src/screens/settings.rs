@@ -127,14 +127,11 @@ impl Component for SettingsScreen {
                         "About this wallet",
                         rect()
                             .width(Size::fill())
-                            .child(kv_row(
-                                "Network",
-                                format!("{} ({})", chain.name(), chain.id),
-                            ))
+                            .child(field("Network", format!("{} ({})", chain.name(), chain.id)))
                             .child(divider())
-                            .child(kv_row("Chain data", chain.esplora_url))
+                            .child(field("Chain data", chain.esplora_url))
                             .child(divider())
-                            .child(kv_row("Wallet sync", chain.waterfalls_url))
+                            .child(field("Wallet sync", chain.waterfalls_url))
                             .child(divider())
                             .child(field("Cassis node", engine.node_id()))
                             .child(divider())

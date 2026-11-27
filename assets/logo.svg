@@ -19,13 +19,4 @@
   </g>
   <!-- rim of the glass -->
   <path d="M53 26 h22 v14 c0 7 20 13 20 32 v38 a10 10 0 0 1 -10 10 h-42 a10 10 0 0 1 -10 -10 v-38 c0 -19 20 -25 20 -32 z" fill="none" stroke="#BD7BB2" stroke-opacity="0.45" stroke-width="2"/>
-  <!-- label with a cassis berry cluster -->
-  <rect x="44" y="78" width="40" height="28" rx="7" fill="#F7F2F8"/>
-  <path d="M64 84 q5 -6 12 -4 q-4 6 -12 4 z" fill="#2EC4B6"/>
-  <circle cx="64" cy="88" r="4.6" fill="#381030"/>
-  <circle cx="58.5" cy="96" r="4.6" fill="#521646"/>
-  <circle cx="69.5" cy="96" r="4.6" fill="#6B1E5C"/>
-  <circle cx="62.5" cy="86.5" r="1.2" fill="#FFFFFF" opacity="0.5"/>
-  <circle cx="57" cy="94.5" r="1.2" fill="#FFFFFF" opacity="0.5"/>
-  <circle cx="68" cy="94.5" r="1.2" fill="#FFFFFF" opacity="0.5"/>
 </svg>

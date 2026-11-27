@@ -344,4 +344,10 @@ impl Engine {
     pub fn explorer_url(&self, txid: &str) -> String {
         self.explorer(txid)
     }
+
+    /// Where to see the output `outpoint` (`txid:vout`) of a chain transaction.
+    pub fn explorer_output_url(&self, outpoint: &str) -> String {
+        let (txid, vout) = outpoint.split_once(':').unwrap_or((outpoint, "0"));
+        format!("{}?output:{vout}", self.explorer(txid))
+    }
 }
