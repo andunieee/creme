@@ -1,7 +1,7 @@
 use freya::prelude::*;
 
 use crate::{
-    engine::{Amount, LinkTerms},
+    engine::{Amount, Currency, LinkTerms},
     fmt,
     screens::avatar,
     ui::*,
@@ -19,8 +19,9 @@ enum Way {
 #[derive(Clone, PartialEq)]
 enum Stage {
     Asking,
-    /// The link, and the amount it asks for: `None` if the payer chooses it.
-    Waiting(String, Option<Amount>),
+    /// The link, the amount it asks for (`None` if the payer chooses it) and the currency the
+    /// payer types it in.
+    Waiting(String, Option<Amount>, Option<Currency>),
     Failed(String),
 }
 
@@ -65,7 +66,8 @@ impl Component for CassisReceive {
         let engine = use_engine();
         let colors = palette();
         let amount = use_state(|| 0u64);
-        // An amount of fiat instead, turned into sats when the payer asks for the invoice.
+        // An amount of fiat instead, turned into sats when the payer asks for the invoice. When the
+        // payer chooses, they type it in the currency.
         let in_fiat = use_state(|| false);
         let fiat_text = use_state(String::new);
         let memo = use_state(String::new);
@@ -120,8 +122,10 @@ impl Component for CassisReceive {
                     return;
                 }
                 let description = memo.read().trim().to_owned();
+                let typed_in = (payer_chooses() && in_fiat()).then(|| currency());
                 let terms = LinkTerms {
                     amount: link_amount,
+                    currency: typed_in,
                     description: (!description.is_empty()).then_some(description),
                     identity: payer_chooses() && has_identity && with_identity(),
                     note: payer_chooses() && with_note(),
@@ -131,7 +135,7 @@ impl Component for CassisReceive {
                 spawn(async move {
                     // Payments that come in show wherever the app is, see the shell's toast.
                     match engine.receive_link(terms).await {
-                        Ok(uri) => stage.set(Stage::Waiting(uri, link_amount)),
+                        Ok(uri) => stage.set(Stage::Waiting(uri, link_amount, typed_in)),
                         Err(e) => stage.set(Stage::Failed(e)),
                     }
                     busy.set(false);
@@ -168,11 +172,21 @@ impl Component for CassisReceive {
                         payer_chooses,
                         &[(false, "Set the amount"), (true, "Payer chooses")],
                     ))
-                    .maybe(!payer_chooses(), |el| {
-                        el.child(segmented(
-                            in_fiat,
-                            &[(false, "sat"), (true, currency().code())],
-                        ))
+                    .child(segmented(
+                        in_fiat,
+                        &[(false, "sat"), (true, currency().code())],
+                    ))
+                    .maybe(payer_chooses() && in_fiat(), |el| {
+                        el.child(
+                            paragraph()
+                                .width(Size::fill())
+                                .font_size(12.)
+                                .color(colors.text_secondary)
+                                .span(format!(
+                                    "The payer types an amount in {}, and sees it in sats at the rate of the moment.",
+                                    currency()
+                                )),
+                        )
                     })
                     .maybe(!payer_chooses() && !in_fiat(), |el| {
                         el.child(AmountKeypad {
@@ -252,7 +266,7 @@ impl Component for CassisReceive {
                     )
                     .into_element()
             }
-            Stage::Waiting(uri, asked) => rect()
+            Stage::Waiting(uri, asked, typed_in) => rect()
                 .width(Size::fill())
                 .spacing(16.)
                 .cross_align(Alignment::center())
@@ -266,7 +280,10 @@ impl Component for CassisReceive {
                     None => label()
                         .font_size(28.)
                         .font_weight(FontWeight::EXTRA_BOLD)
-                        .text("Any amount")
+                        .text(match typed_in {
+                            Some(currency) => format!("Any amount in {currency}"),
+                            None => "Any amount".to_owned(),
+                        })
                         .into_element(),
                 })
                 .child(QrCard { data: uri })
