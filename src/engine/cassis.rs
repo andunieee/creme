@@ -497,7 +497,7 @@ impl Engine {
         cop_session: Option<String>,
     ) -> Result<(Value, String), String> {
         let invoice = self
-            .issue_invoice(amount_sat, memo.clone(), expires_in, peer.clone())
+            .issue_invoice(amount_sat, memo.clone(), expires_in, peer.clone(), None)
             .await?;
         let payment_hash = invoice.body.payment_hash.to_string();
         self.0.save_payment(&CassisTx {
@@ -557,6 +557,7 @@ impl Engine {
         memo: Option<String>,
         expires_in: Option<u64>,
         peer: Option<String>,
+        note: Option<String>,
     ) -> Result<Invoice, String> {
         let engine = self.clone();
         self.run(async move {
@@ -568,6 +569,7 @@ impl Engine {
                     expires_at,
                     memo: memo.clone(),
                     peer,
+                    note,
                 },
             )?;
             engine

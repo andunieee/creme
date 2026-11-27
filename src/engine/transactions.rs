@@ -10,8 +10,8 @@ use super::{
     Engine,
     coins::LockedHtlcView,
     store::{
-        CassisDirection, CassisStatus, CassisTx, CassisTxHash, CopSession, HtlcStep, RouteHop,
-        hop_fees_msat, unix_now,
+        CassisDirection, CassisStatus, CassisTx, CassisTxHash, CopSession, HtlcStep,
+        PaymentExtraHash, RouteHop, hop_fees_msat, unix_now,
     },
 };
 
@@ -63,6 +63,8 @@ pub struct TxView {
     pub amount_sat: u64,
     pub fee_sat: u64,
     pub description: String,
+    /// The note the payer left with a received Cassis payment.
+    pub payer_note: Option<String>,
     pub at: u64,
     pub status: TxStatus,
 }
@@ -108,7 +110,7 @@ pub struct TxDetail {
     pub chain: Vec<ChainStep>,
 }
 
-fn cassis_view(t: &CassisTx) -> TxView {
+fn cassis_view(t: &CassisTx, payer_note: Option<String>) -> TxView {
     let kind = match t.direction {
         CassisDirection::Sent => TxKind::CassisSent,
         CassisDirection::Received => TxKind::CassisReceived,
@@ -138,6 +140,7 @@ fn cassis_view(t: &CassisTx) -> TxView {
         amount_sat: t.amount_sat,
         fee_sat: t.fee_sat,
         description,
+        payer_note,
         at: t.at,
         status: match t.status {
             CassisStatus::Pending => TxStatus::Pending,
@@ -191,6 +194,7 @@ impl Engine {
                 None if incoming => format!("{} payment", self.chain().name()),
                 None => "To yourself".to_owned(),
             },
+            payer_note: None,
             at: tx.timestamp.map_or_else(unix_now, u64::from),
             status: if tx.height.is_some() {
                 TxStatus::Done
@@ -238,7 +242,20 @@ impl Engine {
                 })
                 .map(|tx| engine.chain_view(tx))
                 .collect();
-            views.extend(cassis.iter().map(cassis_view));
+            let notes: HashMap<String, String> = engine
+                .0
+                .db
+                .payment_extras()
+                .all()
+                .map_err(|e| e.to_string())?
+                .into_iter()
+                .filter_map(|extra| Some((extra.payment_hash.0, extra.note?)))
+                .collect();
+            views.extend(
+                cassis
+                    .iter()
+                    .map(|t| cassis_view(t, notes.get(&t.payment_hash.0).cloned())),
+            );
             views.sort_by_key(|v| std::cmp::Reverse(v.at));
             Ok(views)
         })
@@ -316,7 +333,7 @@ impl Engine {
             }
             Ok(TxDetail {
                 direction: Some(t.direction),
-                view: cassis_view(&t),
+                view: cassis_view(&t, engine.payer_note(&id)),
                 txid: None,
                 height: None,
                 address: None,
@@ -338,6 +355,16 @@ impl Engine {
             })
         })
         .await
+    }
+
+    /// The note the payer left with the payment for `payment_hash`.
+    fn payer_note(&self, payment_hash: &str) -> Option<String> {
+        self.0
+            .db
+            .payment_extras()
+            .get(PaymentExtraHash(payment_hash.to_owned()))
+            .ok()??
+            .note
     }
 
     /// Where to see the chain transaction `txid`.

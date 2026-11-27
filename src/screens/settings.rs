@@ -1,6 +1,12 @@
-use freya::prelude::*;
+use freya::{icons::lucide, prelude::*};
 
-use crate::{app::wallet_theme, engine::normalize_relay, ui::*};
+use crate::{
+    app::wallet_theme,
+    engine::{Currency, Identity, normalize_relay},
+    picture,
+    screens::avatar,
+    ui::*,
+};
 
 #[derive(PartialEq)]
 pub struct SettingsScreen;
@@ -14,6 +20,21 @@ impl Component for SettingsScreen {
             move || engine.relays().join(", ")
         });
         let mut relay_message = use_state(|| None::<Result<String, String>>);
+        let currency = use_state({
+            let engine = engine.clone();
+            move || engine.currency()
+        });
+        use_side_effect({
+            let engine = engine.clone();
+            move || {
+                let chosen = currency();
+                if engine.currency() != chosen
+                    && let Err(e) = engine.set_currency(chosen)
+                {
+                    tracing::warn!("could not save the currency: {e}");
+                }
+            }
+        });
         let mut theme = use_theme();
         let dark = use_state(|| theme.read().name == "dark");
         // The look follows the choice at once.
@@ -45,6 +66,14 @@ impl Component for SettingsScreen {
                             .child(heading("Look"))
                             .child(segmented(dark, &[(true, "Night"), (false, "Day")])),
                     )
+                    .child(
+                        rect()
+                            .width(Size::fill())
+                            .spacing(10.)
+                            .child(heading("Currency for requests"))
+                            .child(segmented(currency, &Currency::ALL.map(|c| (c, c.code())))),
+                    )
+                    .child(section("Identity", IdentitySettings))
                     .child(section(
                         "Recovery phrase",
                         rect()
@@ -144,6 +173,171 @@ impl Component for SettingsScreen {
                             .spacing(6.)
                             .center()
                             .child(logo(56.)),
+                    ),
+            )
+    }
+}
+
+/// The name and picture the payment portal shows payers, for the links that include them.
+#[derive(PartialEq)]
+struct IdentitySettings;
+
+impl Component for IdentitySettings {
+    fn render(&self) -> impl IntoElement {
+        let engine = use_engine();
+        let identity = use_state({
+            let engine = engine.clone();
+            move || engine.identity()
+        });
+        let name = use_state(|| identity.peek().name.clone().unwrap_or_default());
+        let mut error = use_state(|| None::<String>);
+        let mut busy = use_state(|| false);
+        let colors = palette();
+
+        // Kept as it changes.
+        let save = {
+            let engine = engine.clone();
+            move |new: Identity, mut error: State<Option<String>>| {
+                if let Err(e) = engine.set_identity(&new) {
+                    error.set(Some(e));
+                }
+                let mut identity = identity;
+                identity.set(new);
+            }
+        };
+
+        use_side_effect({
+            let save = save.clone();
+            move || {
+                let typed = name.read().trim().to_owned();
+                let typed = (!typed.is_empty()).then_some(typed);
+                if identity.peek().name != typed {
+                    let new = Identity {
+                        name: typed,
+                        ..identity.peek().clone()
+                    };
+                    save(new, error);
+                }
+            }
+        });
+
+        let choose = {
+            let (engine, save) = (engine.clone(), save.clone());
+            move |_| {
+                if busy() {
+                    return;
+                }
+                busy.set(true);
+                let (engine, save) = (engine.clone(), save.clone());
+                spawn(async move {
+                    let compressed = match picture::pick().await {
+                        Some(bytes) => Some(
+                            engine
+                                .run(async move {
+                                    tokio::task::spawn_blocking(move || picture::compress(&bytes))
+                                        .await
+                                        .unwrap_or_else(|e| Err(e.to_string()))
+                                })
+                                .await,
+                        ),
+                        None => None,
+                    };
+                    busy.set(false);
+                    match compressed {
+                        Some(Ok(url)) => {
+                            error.set(None);
+                            let new = Identity {
+                                picture: Some(url),
+                                ..identity.peek().clone()
+                            };
+                            save(new, error);
+                        }
+                        Some(Err(e)) => error.set(Some(e)),
+                        None => {}
+                    }
+                });
+            }
+        };
+
+        let current = identity.read().clone();
+        let shown_name = current.name.clone().unwrap_or_default();
+        rect()
+            .width(Size::fill())
+            .child(
+                rect()
+                    .horizontal()
+                    .width(Size::fill())
+                    .content(Content::flex())
+                    .cross_align(Alignment::center())
+                    .spacing(12.)
+                    .padding((12., 0.))
+                    .child(match current.picture_bytes() {
+                        Some(bytes) => avatar(&shown_name, Some(&bytes), 56.),
+                        None => icon_badge(
+                            lucide::user_round(),
+                            56.,
+                            colors.text_secondary,
+                            colors.border,
+                        ),
+                    })
+                    .child(
+                        rect()
+                            .width(Size::flex(1.))
+                            .spacing(2.)
+                            .child(label().text("Picture"))
+                            .child(
+                                label()
+                                    .font_size(12.)
+                                    .color(colors.text_secondary)
+                                    .text("Made small enough to send with your links"),
+                            ),
+                    )
+                    .child(if busy() {
+                        CircularLoader::new().size(22.).into_element()
+                    } else {
+                        rect()
+                            .horizontal()
+                            .spacing(8.)
+                            .maybe_child(current.picture.is_some().then(|| {
+                                let save = save.clone();
+                                button()
+                                    .outline()
+                                    .on_press(move |_| {
+                                        let new = Identity {
+                                            picture: None,
+                                            ..identity.peek().clone()
+                                        };
+                                        save(new, error);
+                                    })
+                                    .child("Remove")
+                            }))
+                            .child(button().filled().on_press(choose).child(
+                                if current.picture.is_some() {
+                                    "Change"
+                                } else {
+                                    "Upload"
+                                },
+                            ))
+                            .into_element()
+                    }),
+            )
+            .maybe_child(error.read().clone().map(|e| {
+                rect()
+                    .width(Size::fill())
+                    .padding((0., 0., 8., 0.))
+                    .child(notice(e, NEGATIVE))
+            }))
+            .child(divider())
+            .child(
+                rect()
+                    .width(Size::fill())
+                    .spacing(8.)
+                    .padding((12., 0.))
+                    .child(label().text("Name"))
+                    .child(
+                        Input::new(name)
+                            .width(Size::fill())
+                            .placeholder("How payers see you"),
                     ),
             )
     }

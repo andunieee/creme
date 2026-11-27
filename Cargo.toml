@@ -47,9 +47,13 @@ lowercase-hex = "0.1"
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 rustls = { version = "0.23", default-features = false, features = ["ring"] }
 tracing = "0.1"
+# Freya already builds it, for its own images.
+image = "0.25"
 
 [target.'cfg(not(target_os = "android"))'.dependencies]
 env_logger = "0.11"
+# Freya already builds it, for its error dialogs.
+rfd = "0.17"
 
 [target.'cfg(target_os = "android")'.dependencies]
 android_logger = "0.15"

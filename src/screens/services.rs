@@ -36,7 +36,7 @@ fn title(service: &ServiceView) -> String {
 }
 
 /// The service's icon in a circle, or the first letter of its name on a color of its own.
-fn avatar(name: &str, icon: Option<&[u8]>, size: f32) -> Rect {
+pub(crate) fn avatar(name: &str, icon: Option<&[u8]>, size: f32) -> Rect {
     let circle = rect()
         .width(Size::px(size))
         .height(Size::px(size))

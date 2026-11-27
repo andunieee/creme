@@ -2,7 +2,7 @@
 //!
 //! LWK keeps the chain: the wallet's transactions and coins. This keeps what the chain does not
 //! say: the Cassis payments, which chain transactions each one made, the COP sessions that were
-//! opened, the servers they were with and the settings.
+//! opened, the servers they were with, what payers left with their payments and the settings.
 
 pub use schema::*;
 
@@ -131,6 +131,18 @@ pub mod schema {
         pub single_use: bool,
         /// Whether it is pinned to the home screen.
         pub pinned: bool,
+    }
+
+    /// What a Cassis payment brought besides its invoice, apart from the payment so the payments
+    /// keep their layout.
+    #[entity]
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct PaymentExtra {
+        /// Hex payment hash, as [`CassisTx::payment_hash`].
+        #[id(String)]
+        pub payment_hash: PaymentExtraHash,
+        /// The note the payer left on the payment portal's page.
+        pub note: Option<String>,
     }
 
     /// A setting, as JSON.

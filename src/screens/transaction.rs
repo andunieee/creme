@@ -154,6 +154,17 @@ fn details(detail: &TxDetail, mut pending_flow: State<Option<FlowRequest>>) -> R
             peer.clone(),
         ));
     }
+    if let Some(note) = &tx.payer_note {
+        // A note can be long: it wraps under its title.
+        rows.push(
+            rect()
+                .width(Size::fill())
+                .spacing(4.)
+                .padding((10., 0.))
+                .child(label().color(colors.text_secondary).text("Payer's note"))
+                .child(SelectableText::new().width(Size::fill()).span(note.clone())),
+        );
+    }
     if let (Some(expires_at), TxStatus::Pending) = (detail.expires_at, tx.status) {
         rows.push(kv_row("Expires", fmt::relative_and_when(expires_at)));
     }

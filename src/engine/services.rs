@@ -143,7 +143,7 @@ async fn fetch_icon(url: String) -> Result<Vec<u8>, String> {
 }
 
 /// What a `data:` URL holds, given what follows `data:`.
-fn decode_data(data: &str) -> Result<Vec<u8>, String> {
+pub(super) fn decode_data(data: &str) -> Result<Vec<u8>, String> {
     let (header, body) = data.split_once(',').ok_or("not a data URL")?;
     if header.ends_with(";base64") {
         return base64::engine::general_purpose::STANDARD

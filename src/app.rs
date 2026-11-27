@@ -1,7 +1,10 @@
+use std::{collections::HashSet, time::Duration};
+
 use freya::{icons::lucide, prelude::*, router::*};
 
 use crate::{
-    engine::{Chain, Engine},
+    engine::{Chain, Engine, TxKind, TxStatus, TxView, store::unix_now},
+    fmt,
     screens::*,
     state::{PendingFlow, PendingSend, Refresh, SelectedTx},
     ui::*,
@@ -16,6 +19,10 @@ const SIDEBAR_FROM: f32 = 720.;
 const SIDEBAR_WIDTH: f32 = 220.;
 /// The widest the screens get.
 const CONTENT_WIDTH: f32 = 680.;
+/// How long the toast for an incoming payment stays up.
+const TOAST_DURATION: Duration = Duration::from_secs(6);
+/// Older incoming payments turning up in the history are not news.
+const TOAST_RECENT_SECS: u64 = 600;
 
 pub fn wallet_theme(dark: bool) -> Theme {
     let mut theme = if dark { dark_theme() } else { light_theme() };
@@ -124,11 +131,23 @@ pub fn app() -> impl IntoElement {
     match engine {
         Ok(engine) => {
             let changes = engine.changes();
+            let mut payments = engine.watch_payments();
             use_provide_context(move || engine.clone());
             // What the wallet did on its own, like a sync finding a payment, shows.
             use_hook(move || {
                 spawn(async move {
                     while changes.recv().await.is_ok() {
+                        bump(refresh);
+                    }
+                })
+            });
+            // A payment the node claims shows right away.
+            use_hook(move || {
+                spawn(async move {
+                    while payments.changed().await.is_ok() {
+                        // Edits come in bursts, take them all at once.
+                        async_io::Timer::after(Duration::from_millis(500)).await;
+                        payments.borrow_and_update();
                         bump(refresh);
                     }
                 })
@@ -220,7 +239,8 @@ impl Component for Shell {
                     .width(Size::fill())
                     .max_width(Size::px(CONTENT_WIDTH))
                     .height(Size::fill())
-                    .child(Outlet::<Route>::new()),
+                    .child(Outlet::<Route>::new())
+                    .child(ArrivalToast),
             );
 
         let root = rect()
@@ -275,6 +295,153 @@ impl Component for Shell {
         } else {
             root.child(outlet).child(Dock.into_element())
         }
+    }
+}
+
+/// Whether `tx` brought money in: a Cassis payment once it is claimed, a chain one as soon as it
+/// is seen.
+fn counts(tx: &TxView) -> bool {
+    match tx.kind {
+        TxKind::CassisReceived => tx.status == TxStatus::Done,
+        TxKind::Received => tx.status != TxStatus::Failed,
+        _ => false,
+    }
+}
+
+/// The incoming payments a toast tells about.
+#[derive(Clone, PartialEq)]
+struct Arrival {
+    id: u64,
+    txs: Vec<TxView>,
+}
+
+/// A toast for each payment that arrives, whatever screen is open and wherever it came from.
+#[derive(PartialEq)]
+struct ArrivalToast;
+
+impl Component for ArrivalToast {
+    fn render(&self) -> impl IntoElement {
+        let engine = use_engine();
+        let refresh = use_refresh();
+        let mut selected = use_consume::<SelectedTx>().0;
+        let colors = palette();
+        // The incoming payments seen so far, none until the history is first read: the ones it
+        // has are old news.
+        let mut seen = use_state(|| None::<HashSet<String>>);
+        let mut shown = use_state(|| None::<Arrival>);
+        let mut count = use_state(|| 0u64);
+
+        use_side_effect(move || {
+            let _ = refresh();
+            let engine = engine.clone();
+            spawn(async move {
+                let Ok(txs) = engine.transactions().await else {
+                    return;
+                };
+                let now = unix_now();
+                let incoming: HashSet<String> = txs
+                    .iter()
+                    .filter(|tx| counts(tx))
+                    .map(|tx| tx.id.clone())
+                    .collect();
+                let fresh: Vec<TxView> = match &*seen.peek() {
+                    Some(seen) => txs
+                        .into_iter()
+                        .filter(|tx| {
+                            counts(tx)
+                                && !seen.contains(&tx.id)
+                                && now.saturating_sub(tx.at) < TOAST_RECENT_SECS
+                        })
+                        .collect(),
+                    None => Vec::new(),
+                };
+                if seen.peek().as_ref() != Some(&incoming) {
+                    seen.set(Some(incoming));
+                }
+                if fresh.is_empty() {
+                    return;
+                }
+                let id = *count.peek() + 1;
+                count.set(id);
+                shown.set(Some(Arrival { id, txs: fresh }));
+                async_io::Timer::after(TOAST_DURATION).await;
+                if shown.peek().as_ref().is_some_and(|a| a.id == id) {
+                    shown.set(None);
+                }
+            });
+        });
+
+        let Some(arrival) = shown.read().clone() else {
+            return rect().into_element();
+        };
+        let total: u64 = arrival.txs.iter().map(|tx| tx.amount_sat).sum();
+        let detail = match arrival.txs.as_slice() {
+            [tx] => match tx.kind {
+                TxKind::CassisReceived => tx
+                    .payer_note
+                    .clone()
+                    .unwrap_or_else(|| tx.description.clone()),
+                _ if tx.status == TxStatus::Pending => {
+                    format!("{}, waiting to confirm", tx.description)
+                }
+                _ => tx.description.clone(),
+            },
+            txs => format!("{} payments", txs.len()),
+        };
+        let single = match arrival.txs.as_slice() {
+            [tx] => Some(tx.id.clone()),
+            _ => None,
+        };
+
+        rect()
+            .layer(Layer::Overlay)
+            .position(Position::new_absolute().top(12.).left(16.).right(16.))
+            .width(Size::func(|ctx| Some(ctx.parent - 32.)))
+            .child(
+                rect()
+                    .horizontal()
+                    .width(Size::fill())
+                    .content(Content::flex())
+                    .cross_align(Alignment::center())
+                    .spacing(12.)
+                    .padding((12., 14.))
+                    .corner_radius(16.)
+                    .background(colors.surface_primary)
+                    .shadow(float_shadow())
+                    .cursor(CursorIcon::Pointer)
+                    .on_press(move |_| {
+                        shown.set(None);
+                        if let Some(id) = single.clone() {
+                            selected.set(Some(id));
+                            let _ = RouterContext::get().push(Route::Transaction);
+                        }
+                    })
+                    .child(icon_badge(
+                        lucide::arrow_down_left(),
+                        36.,
+                        POSITIVE,
+                        POSITIVE.with_a(40),
+                    ))
+                    .child(
+                        rect()
+                            .width(Size::flex(1.))
+                            .spacing(2.)
+                            .child(
+                                label()
+                                    .font_weight(FontWeight::BOLD)
+                                    .text(format!("Received {}", fmt::sats(total))),
+                            )
+                            .child(
+                                label()
+                                    .font_size(12.)
+                                    .color(colors.text_secondary)
+                                    .max_lines(1)
+                                    .text_overflow(TextOverflow::Ellipsis)
+                                    .text(detail),
+                            ),
+                    ),
+            )
+            .into_element()
     }
 }
 

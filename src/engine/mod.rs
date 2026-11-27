@@ -9,6 +9,7 @@ mod coins;
 mod invoice;
 mod liquid;
 mod portal;
+mod price;
 mod services;
 pub mod store;
 mod transactions;
@@ -29,7 +30,8 @@ use store::Db;
 pub use cassis::{PaidInvoice, PaymentNotes, PaymentOffer, RouteOption, normalize_relay};
 pub use coins::{CoinView, LockedHtlcView, WalletCoins};
 pub use liquid::{Chain, SendAmount, SendPreview};
-pub use portal::ReceiveLink;
+pub use portal::{Amount, Identity, LinkTerms};
+pub use price::Currency;
 pub use services::ServiceView;
 pub use transactions::{TxDetail, TxKind, TxStatus, TxView};
 pub use uri::PaymentRequest;
@@ -49,8 +51,8 @@ struct Inner {
     wallet: Arc<LiquidWallet>,
     /// The endpoint of the payment portal, once bound, see [`portal`].
     portal: tokio::sync::OnceCell<iroh::Endpoint>,
-    /// The invoices the portal issued for each link of the receive screen, by its request.
-    link_invoices: Mutex<HashMap<String, Vec<portal::LinkInvoice>>>,
+    /// The flows the portal remembers, by their session, see [`portal`].
+    portal_sessions: Mutex<HashMap<String, portal::Session>>,
     /// The last error syncing with the chain, until a sync works.
     sync_error: Mutex<Option<String>>,
     /// Told when the wallet changed on its own, see [`Engine::changes`].
@@ -60,8 +62,10 @@ struct Inner {
 }
 
 impl Inner {
-    fn link_invoices(&self) -> MutexGuard<'_, HashMap<String, Vec<portal::LinkInvoice>>> {
-        self.link_invoices.lock().unwrap_or_else(|e| e.into_inner())
+    fn portal_sessions(&self) -> MutexGuard<'_, HashMap<String, portal::Session>> {
+        self.portal_sessions
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
     }
 
     fn sync_error(&self) -> MutexGuard<'_, Option<String>> {
@@ -138,7 +142,7 @@ impl Engine {
             node,
             wallet,
             portal: tokio::sync::OnceCell::new(),
-            link_invoices: Mutex::default(),
+            portal_sessions: Mutex::default(),
             sync_error: Mutex::default(),
             // One is enough: what changed is read again whole.
             changes: async_channel::bounded(1),
@@ -271,7 +275,7 @@ impl Engine {
                 if engine.reconcile_cassis().await {
                     engine.changed();
                 }
-                tokio::time::sleep(Duration::from_secs(5)).await;
+                tokio::time::sleep(Duration::from_secs(20)).await;
             }
         });
     }
