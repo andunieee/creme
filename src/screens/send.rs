@@ -142,7 +142,7 @@ impl Component for SendScreen {
                                     .child(icon(lucide::clipboard_paste(), 20., ACCENT)),
                             ),
                     )
-                    .maybe_child(note.map(|l| kv_row("For", l)))
+                    .maybe_child(note.map(|l| kv_row("Description", l)))
                     .child(AmountKeypad {
                         amount,
                         presets: PRESETS,
