@@ -581,11 +581,17 @@ impl Component for PayCard {
                 outcome.set(None);
                 let (engine, offer, notes) = (engine.clone(), offer.clone(), notes);
                 let route = chosen.peek().clone();
-                spawn(async move {
+                // The sheet can be closed while it pays: the payment goes on, and the wallet
+                // shows how it went.
+                spawn_in_window(async move {
                     let paid = engine.pay(&offer, notes, route).await;
                     bump(refresh);
-                    busy.set(false);
-                    outcome.set(Some(paid));
+                    if let Some(mut busy) = busy.try_write() {
+                        *busy = false;
+                    }
+                    if let Some(mut outcome) = outcome.try_write() {
+                        *outcome = Some(paid);
+                    }
                 });
             }
         };
@@ -596,7 +602,10 @@ impl Component for PayCard {
                 lucide::loader(),
                 PENDING,
                 "Payment pending",
-                Some("Locking your coins and paying the invoice.".to_owned()),
+                Some(
+                    "Locking your coins and paying the invoice. It goes on if you close this."
+                        .to_owned(),
+                ),
             ))
         } else {
             failure.map(|error| {
@@ -723,9 +732,8 @@ impl Component for PayCard {
                 .on_press(pay),
             )
             .child(
-                wide_button("Not now")
+                wide_button(if busy() { "Close" } else { "Not now" })
                     .flat()
-                    .enabled(!busy())
                     .on_press(move |_| state.set(None)),
             )
             .into_element()
