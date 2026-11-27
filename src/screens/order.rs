@@ -30,6 +30,16 @@ pub(crate) enum Sheet {
     Message(Result<String, String>),
 }
 
+/// What the order screen shows in place of a flow, for screenshots: a page drawn from a host
+/// that never talks to anyone.
+#[cfg(test)]
+#[derive(Clone)]
+pub struct DemoOrder {
+    pub name: String,
+    pub endpoint: String,
+    pub host: freya_hypereffect::SharedHost,
+}
+
 /// An invoice the wallet sent for what the server offers, followed until it is paid.
 #[derive(Clone, PartialEq)]
 struct Receiving {
@@ -112,6 +122,15 @@ pub struct OrderScreen;
 
 impl Component for OrderScreen {
     fn render(&self) -> impl IntoElement {
+        #[cfg(test)]
+        if let Some(demo) = try_consume_context::<DemoOrder>() {
+            let rev = use_state(|| 0u64);
+            let page = freya_hypereffect::HyperView::new(demo.host, rev).skin(CremeSkin::shared());
+            return rect()
+                .expanded()
+                .child(order_page(Some(demo.name), &demo.endpoint, page))
+                .into_element();
+        }
         let engine = use_engine();
         let refresh = use_refresh();
         let mut pending = use_consume::<PendingFlow>().0;
@@ -214,7 +233,7 @@ impl Component for OrderScreen {
                 .child(
                     rect()
                         .padding(16.)
-                        .child(notice("There is no order to open.", NEGATIVE)),
+                        .child(notice("No active order.", NEGATIVE)),
                 )
                 .into_element();
         };
@@ -231,45 +250,14 @@ impl Component for OrderScreen {
             let mut s = session.borrow_mut();
             (s.name(), s.uri().endpoint.clone())
         };
-        // Show what the server calls itself; its key is the fallback.
-        let server = name.clone().unwrap_or_else(|| fmt::short(&endpoint));
-        let colors = palette();
 
         rect()
             .expanded()
-            .child(
-                ScrollView::new()
-                    .width(Size::fill())
-                    .height(Size::fill())
-                    .child(page_header(
-                        name.clone().unwrap_or_else(|| "Order".to_owned()),
-                        true,
-                    ))
-                    .child(
-                        rect()
-                            .width(Size::fill())
-                            .padding((0., 16., 24., 16.))
-                            .spacing(14.)
-                            .child(
-                                rect()
-                                    .horizontal()
-                                    .width(Size::fill())
-                                    .spacing(8.)
-                                    .cross_align(Alignment::center())
-                                    .child(icon(lucide::shield_check(), 16., colors.text_secondary))
-                                    .child(
-                                        label()
-                                            .font_size(12.)
-                                            .color(colors.text_secondary)
-                                            .max_lines(1)
-                                            .text(format!("Server {server}")),
-                                    ),
-                            )
-                            .child(
-                                CopView::new(session.clone(), on_event).skin(CremeSkin::shared()),
-                            ),
-                    ),
-            )
+            .child(order_page(
+                name.clone(),
+                &endpoint,
+                CopView::new(session.clone(), on_event).skin(CremeSkin::shared()),
+            ))
             .maybe_child(
                 receiving
                     .read()
@@ -298,6 +286,41 @@ impl Component for OrderScreen {
             }))
             .into_element()
     }
+}
+
+/// The server's `page`, under its name and key.
+fn order_page(name: Option<String>, endpoint: &str, page: impl Into<Element>) -> ScrollView {
+    let server = fmt::short(endpoint);
+    let colors = palette();
+    ScrollView::new()
+        .width(Size::fill())
+        .height(Size::fill())
+        .child(page_header(
+            name.unwrap_or_else(|| "Order".to_owned()),
+            true,
+        ))
+        .child(
+            rect()
+                .width(Size::fill())
+                .padding((0., 16., 24., 16.))
+                .spacing(14.)
+                .child(
+                    rect()
+                        .horizontal()
+                        .width(Size::fill())
+                        .spacing(8.)
+                        .cross_align(Alignment::center())
+                        .child(icon(lucide::shield_check(), 16., colors.text_secondary))
+                        .child(
+                            label()
+                                .font_size(12.)
+                                .color(colors.text_secondary)
+                                .max_lines(1)
+                                .text(server),
+                        ),
+                )
+                .child(page),
+        )
 }
 
 /// Keep the flow in the list of orders, so it can be reopened with the same session.
@@ -602,10 +625,7 @@ impl Component for PayCard {
                 lucide::loader(),
                 PENDING,
                 "Payment pending",
-                Some(
-                    "Locking your coins and paying the invoice. It goes on if you close this."
-                        .to_owned(),
-                ),
+                Some("Paying invoice… You can safely close this sheet.".to_owned()),
             ))
         } else {
             failure.map(|error| {
@@ -632,7 +652,7 @@ impl Component for PayCard {
                     retry: true,
                 }),
             )
-            .child(
+            .maybe_child(self.peer.clone().map(|peer| {
                 rect()
                     .horizontal()
                     .width(Size::fill())
@@ -650,9 +670,9 @@ impl Component for PayCard {
                             .width(Size::flex(1.))
                             .font_size(14.)
                             .color(colors.text_secondary)
-                            .text("Cassis payment request"),
-                    ),
-            )
+                            .text(peer),
+                    )
+            }))
             .child(amount(offer.amount_sat, 38., colors.text_primary))
             .child(
                 rect()
@@ -663,11 +683,6 @@ impl Component for PayCard {
                             .description
                             .clone()
                             .map(|d| kv_row("Description", d).into_element()),
-                    )
-                    .maybe_child(
-                        offer
-                            .direct
-                            .then(|| kv_row("Paid", "Straight on Liquid").into_element()),
                     )
                     .child(kv_row("Expires", fmt::relative(offer.expires_at))),
             )
@@ -703,7 +718,7 @@ impl Component for PayCard {
                         label()
                             .width(Size::flex(1.))
                             .color(colors.text_secondary)
-                            .text("From your L-BTC"),
+                            .text("Balance"),
                     )
                     .child(
                         label()
@@ -715,7 +730,7 @@ impl Component for PayCard {
                             .text(if offer.enough {
                                 fmt::sats(offer.balance_sat)
                             } else {
-                                format!("{} · not enough", fmt::sats(offer.balance_sat))
+                                format!("{} (insufficient)", fmt::sats(offer.balance_sat))
                             }),
                     ),
             )
@@ -732,7 +747,7 @@ impl Component for PayCard {
                 .on_press(pay),
             )
             .child(
-                wide_button(if busy() { "Close" } else { "Not now" })
+                wide_button(if busy() { "Close" } else { "Cancel" })
                     .flat()
                     .on_press(move |_| state.set(None)),
             )
@@ -864,11 +879,7 @@ impl Component for RouteChoice {
                 label()
                     .font_size(13.)
                     .color(colors.text_secondary)
-                    .text(if self.retry {
-                        "Try again over"
-                    } else {
-                        "Route"
-                    }),
+                    .text("Route"),
             )
             .child(content)
     }
@@ -1010,7 +1021,10 @@ impl Component for ReceiveCard {
                 label()
                     .font_size(14.)
                     .color(colors.text_secondary)
-                    .text("The server offers you"),
+                    .text(match &self.peer {
+                        Some(name) => format!("{name} wants to send you"),
+                        None => "Incoming payment offer".to_owned(),
+                    }),
             )
             .child(amount(request.amount_sat, 38., POSITIVE))
             .maybe_child(
@@ -1022,7 +1036,7 @@ impl Component for ReceiveCard {
             )
             .child(
                 wide_button(if busy() {
-                    "Making the invoice…"
+                    "Creating invoice…"
                 } else {
                     "Accept"
                 })

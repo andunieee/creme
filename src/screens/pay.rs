@@ -192,14 +192,6 @@ impl Component for PayScreen {
                             }),
                     )
                     .child(
-                        label()
-                            .width(Size::fill())
-                            .font_size(13.)
-                            .color(colors.text_secondary)
-                            .text_align(TextAlign::Center)
-                            .text("A Liquid address, a Cassis invoice or a shop's order link"),
-                    )
-                    .child(
                         rect()
                             .horizontal()
                             .width(Size::fill())
@@ -209,7 +201,7 @@ impl Component for PayScreen {
                             .child(
                                 Input::new(input)
                                     .width(Size::flex(1.))
-                                    .placeholder("lq1… · cop://… · shop.example")
+                                    .placeholder("Address, invoice, or order link")
                                     .on_submit({
                                         let mut open = open.clone();
                                         move |text: String| open(text)

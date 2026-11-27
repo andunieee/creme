@@ -65,7 +65,7 @@ impl Component for SendScreen {
                 let to = match engine.payment_request(&typed) {
                     Some(Ok(request)) => request.address,
                     Some(Err(e)) => return error.set(Some(e)),
-                    None => return error.set(Some("That is not a Liquid address.".into())),
+                    None => return error.set(Some("Invalid Liquid address.".into())),
                 };
                 busy.set(true);
                 error.set(None);
@@ -126,7 +126,7 @@ impl Component for SendScreen {
                             .child(
                                 Input::new(address)
                                     .width(Size::flex(1.))
-                                    .placeholder("lq1… or a liquidnetwork: link"),
+                                    .placeholder("Liquid address"),
                             )
                             .child(
                                 rect()
@@ -151,7 +151,7 @@ impl Component for SendScreen {
                     .maybe_child(error.read().clone().map(|e| notice(e, NEGATIVE)))
                     .child(
                         wide_button(if busy() {
-                            "Working out the fee…"
+                            "Calculating fee…"
                         } else {
                             "Review"
                         })
@@ -183,24 +183,16 @@ impl Component for SendScreen {
                             )
                             .child(amount_view(preview.amount_sat))
                             .child(label().font_size(13.).color(Color::WHITE.with_a(190)).text(
-                                format!("plus a {} network fee", fmt::sats(preview.fee_sat)),
+                                format!("+ {} fee", fmt::sats(preview.fee_sat)),
                             )),
                     )
                     .child(card(vec![
                         field("To", preview.address.clone()),
-                        kv_row(
-                            "Privacy",
-                            if preview.confidential {
-                                "Amount hidden on chain"
-                            } else {
-                                "Amount public on chain"
-                            },
-                        ),
                         kv_row("Total", fmt::sats(preview.amount_sat + preview.fee_sat)),
                     ]))
                     .maybe(!preview.confidential, |el| {
                         el.child(notice(
-                            "This address is not confidential: everyone can see how much you send.",
+                            "Unconfidential address: the amount and asset will be visible on-chain.",
                             PENDING,
                         ))
                     })
@@ -214,7 +206,7 @@ impl Component for SendScreen {
                             }),
                     )
                     .child(
-                        wide_button("Change something")
+                        wide_button("Edit")
                             .flat()
                             .enabled(!busy())
                             .on_press(move |_| stage.set(Stage::Compose)),

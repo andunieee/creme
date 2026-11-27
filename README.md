@@ -8,9 +8,19 @@ A [Liquid](https://liquid.net) wallet for desktop and Android, built with [Freya
 - **Scan & pay**: scan or paste a Liquid address or `liquidnetwork:` link (it opens the send screen), a Cassis invoice, or a `cop://` address or web address that publishes one. An order is a hypereffect page the merchant streams; when it sends an invoice, the wallet shows its own payment screen for it, and when it offers money (a refund) the wallet makes an invoice for it.
 - **Send**: L-BTC straight to an address, an amount or everything, with the fee shown before signing.
 - **Receive**: a `cop://` link, as a QR code, to the wallet's own payment portal (a COP server it runs while it is open) that hands payers a Cassis invoice on Liquid, either for a set amount or for what the payer chooses; or a plain confidential Liquid address.
-- **Activity**: chain transactions and Cassis payments. The lockups, claims and refunds a Cassis payment made show inside it, with its route and the order it was paid in.
+- **Activity**: chain transactions and Cassis payments, each by the icon of the service it was paid in (a merchant's logo, a friend's picture) when it gave one. The lockups, claims and refunds a Cassis payment made show inside it, with its route and the order it was paid in.
 - One recovery phrase covers everything: the Liquid wallet (BIP84 under coin type 1776, SLIP-77 blinding) and the Cassis node's keys derive from it.
 - **One network per build**: a binary is compiled for Liquid testnet or mainnet, never switched from inside the app. Each network gets its own data directory, so both builds can live on one machine or phone.
+
+<p align="center">
+  <img src="docs/screenshots/wallet-mobile.png" alt="The wallet screen, with the services" width="240">
+  <img src="docs/screenshots/receive-mobile.png" alt="The receive screen, making a Cassis link for 10 USD on the keypad" width="240">
+  <img src="docs/screenshots/order-mobile.png" alt="A pizza order page sent by a merchant" width="240">
+</p>
+
+<p align="center"><img src="docs/screenshots/receive-desktop.png" alt="The receive screen making a Cassis link on desktop" width="760"></p>
+
+The screenshots are drawn from made-up data by `src/shots/`: `cargo test --lib readme_screenshots -- --ignored` draws them again.
 
 ## Install
 
@@ -129,6 +139,7 @@ src/
   app.rs           theme, routes, the dock (or sidebar on wide windows)
   screens/         wallet, coins, send, pay (scan), order, receive, transactions, transaction, settings
   ui.rs            shared widgets and the palette
+  shots/           the README screenshots, drawn headless from made-up data
 assets/logo.svg    the logo
 android/           Gradle project that wraps the Rust cdylib
 packaging/         icons and the Linux/Windows/macOS packages

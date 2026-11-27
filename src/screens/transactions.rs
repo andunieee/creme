@@ -45,7 +45,7 @@ impl Component for TransactionsScreen {
                 let shown: Vec<TxView> =
                     list.iter().filter(|t| filter().keeps(t)).cloned().collect();
                 if shown.is_empty() {
-                    empty_state("No transactions here yet.").into_element()
+                    empty_state("No transactions").into_element()
                 } else {
                     rect()
                         .width(Size::fill())

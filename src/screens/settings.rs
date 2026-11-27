@@ -63,14 +63,14 @@ impl Component for SettingsScreen {
                         rect()
                             .width(Size::fill())
                             .spacing(10.)
-                            .child(heading("Look"))
-                            .child(segmented(dark, &[(true, "Night"), (false, "Day")])),
+                            .child(heading("Theme"))
+                            .child(segmented(dark, &[(true, "Dark"), (false, "Light")])),
                     )
                     .child(
                         rect()
                             .width(Size::fill())
                             .spacing(10.)
-                            .child(heading("Currency for requests"))
+                            .child(heading("Fiat currency"))
                             .child(segmented(currency, &Currency::ALL.map(|c| (c, c.code())))),
                     )
                     .child(section("Identity", IdentitySettings))
@@ -93,7 +93,7 @@ impl Component for SettingsScreen {
                             ),
                     ))
                     .child(section(
-                        "Cassis routes source",
+                        "Routing relays",
                         rect()
                             .width(Size::fill())
                             .padding((12., 0.))
@@ -153,7 +153,7 @@ impl Component for SettingsScreen {
                             ),
                     ))
                     .child(section(
-                        "About this wallet",
+                        "About",
                         rect()
                             .width(Size::fill())
                             .child(field("Network", format!("{} ({})", chain.name(), chain.id)))
@@ -283,14 +283,7 @@ impl Component for IdentitySettings {
                     .child(
                         rect()
                             .width(Size::flex(1.))
-                            .spacing(2.)
-                            .child(label().text("Picture"))
-                            .child(
-                                label()
-                                    .font_size(12.)
-                                    .color(colors.text_secondary)
-                                    .text("Made small enough to send with your links"),
-                            ),
+                            .child(label().text("Picture")),
                     )
                     .child(if busy() {
                         CircularLoader::new().size(22.).into_element()
@@ -337,7 +330,7 @@ impl Component for IdentitySettings {
                     .child(
                         Input::new(name)
                             .width(Size::fill())
-                            .placeholder("How payers see you"),
+                            .placeholder("Your name or shop name"),
                     ),
             )
     }

@@ -54,13 +54,9 @@ impl PaymentOffer {
         let mut fields = vec![(
             "Kind".to_owned(),
             match receiver {
-                InvoiceReceiver::Direct(_) => "Direct: signed and paid at the payee",
-                InvoiceReceiver::Gateway(_) => {
-                    "Gateway: signed by a gateway paid in the payee's place, and the payee"
-                }
-                InvoiceReceiver::Delegated(_) => {
-                    "Delegated: issued by a gateway under the payee's standing authorization"
-                }
+                InvoiceReceiver::Direct(_) => "Direct",
+                InvoiceReceiver::Gateway(_) => "Gateway",
+                InvoiceReceiver::Delegated(_) => "Delegated",
             }
             .to_owned(),
         )];
@@ -92,7 +88,7 @@ impl PaymentOffer {
             fields.push((
                 format!("Pay on {}", crate::fmt::network_name(&network.0)),
                 format!(
-                    "Lock to {}, in an HTLC that expires at least {} s after the claim",
+                    "{} (min delta {}s)",
                     entry.target.target_string(),
                     self.invoice.incoming_delta_for(network)
                 ),

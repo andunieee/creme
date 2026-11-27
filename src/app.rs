@@ -382,7 +382,7 @@ impl Component for ArrivalToast {
                     .clone()
                     .unwrap_or_else(|| tx.description.clone()),
                 _ if tx.status == TxStatus::Pending => {
-                    format!("{}, waiting to confirm", tx.description)
+                    format!("{} · unconfirmed", tx.description)
                 }
                 _ => tx.description.clone(),
             },

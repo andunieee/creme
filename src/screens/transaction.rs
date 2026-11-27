@@ -68,7 +68,7 @@ fn details(detail: &TxDetail, mut pending_flow: State<Option<FlowRequest>>) -> R
         _ => colors.text_primary,
     };
     let status = match tx.status {
-        TxStatus::Pending if tx.kind.cassis() => "Under way".to_owned(),
+        TxStatus::Pending if tx.kind.cassis() => "Pending".to_owned(),
         TxStatus::Pending => "Unconfirmed".to_owned(),
         TxStatus::Done => match detail.height {
             Some(height) => format!("Confirmed in block {}", fmt::group_thousands(height.into())),
@@ -82,16 +82,18 @@ fn details(detail: &TxDetail, mut pending_flow: State<Option<FlowRequest>>) -> R
     let hero = match (tx.status, detail.direction) {
         (TxStatus::Failed, Some(_)) => {
             let detail_text = if let Some(htlc) = detail.pending_htlcs.first() {
-                format!(
-                    "The payee did not claim it. The coins can be taken back {}.",
+                Some(format!(
+                    "Unclaimed by payee. Refundable {}.",
                     fmt::relative(htlc.refundable_at)
-                )
+                ))
             } else if received {
-                "The invoice expired before it was paid.".to_owned()
-            } else if let Some(error) = detail.error.as_ref().filter(|e| e.as_str() != "expired") {
-                error.clone()
+                Some("The invoice expired before it was paid.".to_owned())
             } else {
-                "The payment did not go through.".to_owned()
+                detail
+                    .error
+                    .as_ref()
+                    .filter(|e| e.as_str() != "expired")
+                    .cloned()
             };
             Some(status_hero(
                 lucide::circle_alert(),
@@ -101,43 +103,25 @@ fn details(detail: &TxDetail, mut pending_flow: State<Option<FlowRequest>>) -> R
                 } else {
                     "Payment failed"
                 },
-                Some(detail_text),
+                detail_text,
             ))
         }
         (TxStatus::Pending, Some(direction)) => {
             let (title, detail_text) = match direction {
                 CassisDirection::Received => (
-                    "Waiting for the payment",
-                    match detail.expires_at {
-                        Some(at) => format!(
-                            "This invoice has not been paid yet. It expires {}.",
-                            fmt::relative(at)
-                        ),
-                        None => "This invoice has not been paid yet.".to_owned(),
-                    },
+                    "Unpaid invoice",
+                    detail
+                        .expires_at
+                        .map(|at| format!("Expires {}.", fmt::relative(at))),
                 ),
                 CassisDirection::Sent if !detail.pending_htlcs.is_empty() => (
                     "Waiting for the payee",
-                    "The coins are locked until the payee claims them.".to_owned(),
+                    Some("Coins locked in HTLC awaiting claim.".to_owned()),
                 ),
-                CassisDirection::Sent => (
-                    "Waiting for the payee",
-                    "The payment is on its way.".to_owned(),
-                ),
+                CassisDirection::Sent => ("Waiting for the payee", None),
             };
-            Some(status_hero(
-                lucide::clock(),
-                PENDING,
-                title,
-                Some(detail_text),
-            ))
+            Some(status_hero(lucide::clock(), PENDING, title, detail_text))
         }
-        (TxStatus::Pending, None) => Some(status_hero(
-            lucide::clock(),
-            PENDING,
-            "Unconfirmed",
-            Some("Waiting for a confirmation on Liquid.".to_owned()),
-        )),
         _ => None,
     };
 
@@ -305,7 +289,7 @@ fn details(detail: &TxDetail, mut pending_flow: State<Option<FlowRequest>>) -> R
                 ]))
                 .maybe_child(uri.map(|uri| {
                     let id = session.id.0.clone();
-                    wide_button("Reopen the order")
+                    wide_button("Open order")
                         .outline()
                         .on_press(move |_| {
                             pending_flow.set(Some(FlowRequest {

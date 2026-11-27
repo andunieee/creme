@@ -10,8 +10,8 @@ use super::{
     Engine,
     coins::LockedHtlcView,
     store::{
-        CassisDirection, CassisStatus, CassisTx, CassisTxHash, CopSession, HtlcStep,
-        PaymentExtraHash, RouteHop, hop_fees_msat, unix_now,
+        CassisDirection, CassisStatus, CassisTx, CassisTxHash, CopServerUri, CopSession,
+        CopSessionId, HtlcStep, PaymentExtraHash, RouteHop, hop_fees_msat, unix_now,
     },
 };
 
@@ -67,6 +67,9 @@ pub struct TxView {
     pub payer_note: Option<String>,
     pub at: u64,
     pub status: TxStatus,
+    /// The icon of the server a Cassis payment was made in: a merchant's logo, or a friend's
+    /// picture.
+    pub icon: Option<Vec<u8>>,
 }
 
 /// A chain transaction a Cassis payment made.
@@ -110,7 +113,7 @@ pub struct TxDetail {
     pub chain: Vec<ChainStep>,
 }
 
-fn cassis_view(t: &CassisTx, payer_note: Option<String>) -> TxView {
+fn cassis_view(t: &CassisTx, payer_note: Option<String>, icon: Option<Vec<u8>>) -> TxView {
     let kind = match t.direction {
         CassisDirection::Sent => TxKind::CassisSent,
         CassisDirection::Received => TxKind::CassisReceived,
@@ -147,6 +150,7 @@ fn cassis_view(t: &CassisTx, payer_note: Option<String>) -> TxView {
             CassisStatus::Done => TxStatus::Done,
             CassisStatus::Failed => TxStatus::Failed,
         },
+        icon,
     }
 }
 
@@ -201,7 +205,15 @@ impl Engine {
             } else {
                 TxStatus::Pending
             },
+            icon: None,
         }
+    }
+
+    /// The icon of the server the COP session `session` was opened with, if it gave one.
+    fn session_icon(&self, session: &CopSessionId) -> Option<Vec<u8>> {
+        let db = &self.0.db;
+        let session = db.cop_sessions().get(session.clone()).ok()??;
+        db.cop_servers().get(CopServerUri(session.uri)).ok()??.icon
     }
 
     fn explorer(&self, txid: &str) -> String {
@@ -251,11 +263,14 @@ impl Engine {
                 .into_iter()
                 .filter_map(|extra| Some((extra.payment_hash.0, extra.note?)))
                 .collect();
-            views.extend(
-                cassis
-                    .iter()
-                    .map(|t| cassis_view(t, notes.get(&t.payment_hash.0).cloned())),
-            );
+            #[cfg(test)]
+            if let Some(demo) = &engine.0.demo {
+                views.extend(demo.transactions.iter().cloned());
+            }
+            views.extend(cassis.iter().map(|t| {
+                let icon = t.cop_session.as_ref().and_then(|s| engine.session_icon(s));
+                cassis_view(t, notes.get(&t.payment_hash.0).cloned(), icon)
+            }));
             views.sort_by_key(|v| std::cmp::Reverse(v.at));
             Ok(views)
         })
@@ -333,7 +348,11 @@ impl Engine {
             }
             Ok(TxDetail {
                 direction: Some(t.direction),
-                view: cassis_view(&t, engine.payer_note(&id)),
+                view: cassis_view(
+                    &t,
+                    engine.payer_note(&id),
+                    t.cop_session.as_ref().and_then(|s| engine.session_icon(s)),
+                ),
                 txid: None,
                 height: None,
                 address: None,

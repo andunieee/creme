@@ -670,11 +670,8 @@ impl PortalFlow {
         };
         let Some(sats) = sats else {
             let hint = match ask.currency {
-                Some(currency) if currency.decimals() == 0 => {
-                    format!("Type how much to pay, in whole {currency}.")
-                }
-                Some(currency) => format!("Type how much to pay, in {currency}."),
-                None => "Type how many sats to pay.".to_owned(),
+                Some(currency) => format!("Enter an amount in {currency}."),
+                None => "Enter an amount in sats.".to_owned(),
             };
             return self.redraw(ask, Status::Error(hint)).await;
         };
@@ -804,7 +801,6 @@ fn page(ask: &Ask, status: &Status) -> vtree::Node {
         .children(ask.note.then(|| {
             input("note")
                 .label("Note (optional)")
-                .placeholder("A message for the payee")
                 .bind("pay.note")
         }))
         .children(status)

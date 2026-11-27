@@ -66,6 +66,10 @@ impl Engine {
 
     /// The coins of the wallet, biggest first, and its pending HTLCs, first refundable first.
     pub async fn coins(&self) -> Result<WalletCoins, String> {
+        #[cfg(test)]
+        if let Some(demo) = &self.0.demo {
+            return Ok(demo.coins.clone());
+        }
         let engine = self.clone();
         self.run(async move {
             let wallet = &engine.0.wallet;

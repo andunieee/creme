@@ -117,20 +117,26 @@ impl Component for WalletScreen {
                     })
                     .child(Services)
                     .maybe_child(error.map(|e| notice(e, NEGATIVE)))
-                    .maybe_child(held.as_ref().map(|held| {
-                        rect()
-                            .width(Size::fill())
-                            .spacing(22.)
-                            .child(CoinPills {
-                                coins: held.coins.clone(),
-                            })
-                            .maybe(!held.locked.is_empty(), |el| {
-                                el.child(LockedPills {
-                                    htlcs: held.locked.clone(),
-                                    link: true,
-                                })
-                            })
-                    }))
+                    .maybe_child(
+                        held.as_ref()
+                            .filter(|held| !held.coins.is_empty() || !held.locked.is_empty())
+                            .map(|held| {
+                                rect()
+                                    .width(Size::fill())
+                                    .spacing(22.)
+                                    .maybe(!held.coins.is_empty(), |el| {
+                                        el.child(CoinPills {
+                                            coins: held.coins.clone(),
+                                        })
+                                    })
+                                    .maybe(!held.locked.is_empty(), |el| {
+                                        el.child(LockedPills {
+                                            htlcs: held.locked.clone(),
+                                            link: true,
+                                        })
+                                    })
+                            }),
+                    )
                     .child(
                         rect()
                             .width(Size::fill())
@@ -155,8 +161,7 @@ impl Component for WalletScreen {
                                     notice(e.clone(), NEGATIVE).into_element()
                                 }
                                 (_, Some(list)) if list.is_empty() => {
-                                    empty_state("Nothing yet. Receive some L-BTC to start.")
-                                        .into_element()
+                                    empty_state("No activity yet").into_element()
                                 }
                                 (_, Some(list)) => rect()
                                     .width(Size::fill())

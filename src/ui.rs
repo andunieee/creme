@@ -3,7 +3,7 @@ use qrcode::{QrCode, render::svg};
 
 use crate::{
     app::Route,
-    engine::{Engine, TxKind, TxStatus, TxView},
+    engine::{Currency, Engine, TxKind, TxStatus, TxView},
     fmt,
     state::{Refresh, SelectedTx},
 };
@@ -538,6 +538,7 @@ pub fn segmented<T: Clone + PartialEq + 'static>(
 enum Key {
     Digit(u64),
     DoubleZero,
+    Separator,
     Backspace,
 }
 
@@ -548,7 +549,17 @@ const KEYPAD: [[Key; 3]; 4] = [
     [Key::DoubleZero, Key::Digit(0), Key::Backspace],
 ];
 
+/// The same keypad, with a decimal separator where `00` is: fiat amounts are typed with one
+/// instead of in minor units.
+const FIAT_KEYPAD: [[Key; 3]; 4] = [
+    [Key::Digit(1), Key::Digit(2), Key::Digit(3)],
+    [Key::Digit(4), Key::Digit(5), Key::Digit(6)],
+    [Key::Digit(7), Key::Digit(8), Key::Digit(9)],
+    [Key::Separator, Key::Digit(0), Key::Backspace],
+];
+
 const MAX_DIGITS: usize = 10;
+const MAX_FIAT_DIGITS: usize = 9;
 
 /// The amount in sats, typed on a keypad: the soft keyboard of Android is too limited to type
 /// into fields there.
@@ -576,7 +587,7 @@ impl Component for AmountKeypad {
                 }
                 amount.set_if_modified(match key {
                     Key::Digit(d) => d,
-                    Key::DoubleZero | Key::Backspace => 0,
+                    Key::DoubleZero | Key::Separator | Key::Backspace => 0,
                 });
                 return;
             }
@@ -687,6 +698,145 @@ impl Component for AmountKeypad {
     }
 }
 
+/// A fiat amount, typed on a keypad: a decimal separator where a currency has decimals, `00`
+/// where it has none. The text is kept as typed so a trailing separator survives.
+#[derive(PartialEq)]
+pub struct FiatKeypad {
+    pub amount: State<String>,
+    pub currency: Currency,
+    pub presets: &'static [u64],
+}
+
+impl Component for FiatKeypad {
+    fn render(&self) -> impl IntoElement {
+        let mut amount = self.amount;
+        let currency = self.currency;
+        let colors = palette();
+        let text = amount.read().clone();
+        let shown = fmt::parse_fiat(&text, currency).unwrap_or(0.);
+        let press_key = move |key: Key| {
+            let text = amount.read().clone();
+            let next = match key {
+                Key::Digit(digit) => fiat_digit(&text, digit, currency),
+                Key::DoubleZero => {
+                    fiat_digit(&text, 0, currency).and_then(|once| fiat_digit(&once, 0, currency))
+                }
+                Key::Separator => fiat_separator(&text, currency),
+                Key::Backspace => {
+                    let mut next = text;
+                    next.pop();
+                    Some(next)
+                }
+            };
+            if let Some(next) = next {
+                amount.set_if_modified(next);
+            }
+        };
+        let keys = if currency.decimals() == 0 {
+            KEYPAD
+        } else {
+            FIAT_KEYPAD
+        };
+
+        rect()
+            .width(Size::fill())
+            .spacing(16.)
+            .child(
+                rect()
+                    .width(Size::fill())
+                    .padding((8., 0.))
+                    .center()
+                    .spacing(12.)
+                    .child(
+                        label()
+                            .font_size(44.)
+                            .font_weight(FontWeight::EXTRA_BOLD)
+                            .color(if text.is_empty() {
+                                colors.text_placeholder
+                            } else {
+                                colors.text_primary
+                            })
+                            .text(fmt::fiat(shown, currency)),
+                    )
+                    .child(
+                        rect()
+                            .horizontal()
+                            .spacing(8.)
+                            .children(self.presets.iter().map(|&preset| {
+                                let on = !text.is_empty()
+                                    && fmt::parse_fiat(&text, currency) == Some(preset as f64);
+                                rect()
+                                    .padding((6., 12.))
+                                    .corner_radius(10.)
+                                    .background(if on {
+                                        ACCENT.with_a(50)
+                                    } else {
+                                        colors.surface_secondary
+                                    })
+                                    .cursor(CursorIcon::Pointer)
+                                    .on_press(move |_| amount.set(preset.to_string()))
+                                    .child(
+                                        label()
+                                            .font_size(13.)
+                                            .color(if on { ACCENT } else { colors.text_secondary })
+                                            .text(fmt::fiat(preset as f64, currency)),
+                                    )
+                                    .into_element()
+                            })),
+                    ),
+            )
+            .child(
+                rect()
+                    .width(Size::fill())
+                    .spacing(6.)
+                    .children(keys.map(|row| {
+                        rect()
+                            .horizontal()
+                            .width(Size::fill())
+                            .content(Content::flex())
+                            .spacing(6.)
+                            .children(row.map(|key| keypad_button(key, press_key)))
+                    })),
+            )
+    }
+}
+
+/// `text` with `digit` typed at its end, if the currency has room for it.
+fn fiat_digit(text: &str, digit: u64, currency: Currency) -> Option<String> {
+    let digit = char::from_digit(digit as u32, 10)?;
+    let mut next = text.to_owned();
+    match text.split_once('.') {
+        Some((_, fraction)) => {
+            if fraction.len() >= currency.decimals() {
+                return None;
+            }
+        }
+        None => {
+            if text.len() >= MAX_FIAT_DIGITS {
+                return None;
+            }
+            if text == "0" {
+                next.clear();
+            }
+        }
+    }
+    next.push(digit);
+    fmt::parse_fiat(&next, currency)?;
+    Some(next)
+}
+
+/// `text` with a decimal separator at its end, once.
+fn fiat_separator(text: &str, currency: Currency) -> Option<String> {
+    if currency.decimals() == 0 || text.contains('.') {
+        return None;
+    }
+    Some(if text.is_empty() {
+        "0.".to_owned()
+    } else {
+        format!("{text}.")
+    })
+}
+
 fn keypad_button(key: Key, mut on_press: impl FnMut(Key) + 'static) -> Rect {
     let colors = palette();
     rect()
@@ -706,6 +856,11 @@ fn keypad_button(key: Key, mut on_press: impl FnMut(Key) + 'static) -> Rect {
                 .font_size(24.)
                 .font_weight(FontWeight::MEDIUM)
                 .text("00")
+                .into_element(),
+            Key::Separator => label()
+                .font_size(24.)
+                .font_weight(FontWeight::MEDIUM)
+                .text(".")
                 .into_element(),
             Key::Backspace => icon(lucide::delete(), 24., colors.text_secondary).into_element(),
         })
@@ -756,7 +911,10 @@ impl Component for TxRow {
                     let _ = RouterContext::get().push(Route::Transaction);
                 }
             })
-            .child(icon_badge(glyph, 42., tint, tint.with_a(32)))
+            .child(match &tx.icon {
+                Some(picture) => crate::screens::avatar(&tx.description, Some(picture), 42.),
+                None => icon_badge(glyph, 42., tint, tint.with_a(32)),
+            })
             .child(
                 rect()
                     .width(Size::flex(1.))

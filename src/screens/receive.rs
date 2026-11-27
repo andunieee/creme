@@ -8,6 +8,7 @@ use crate::{
 };
 
 const PRESETS: &[u64] = &[1_000, 21_000, 100_000];
+const FIAT_PRESETS: &[u64] = &[5, 10, 20];
 
 /// Which way to be paid.
 #[derive(Clone, Copy, PartialEq)]
@@ -23,6 +24,14 @@ enum Stage {
     /// payer types it in.
     Waiting(String, Option<Amount>, Option<Currency>),
     Failed(String),
+}
+
+/// The link form the receive screen shows for screenshots, with a fiat amount typed in.
+#[cfg(test)]
+#[derive(Clone)]
+pub struct DemoReceive {
+    /// The text already typed into the fiat keypad, if the form starts in fiat.
+    pub fiat: Option<String>,
 }
 
 /// Money in: a Cassis link to the wallet's own payment portal, which gives whoever pays an
@@ -68,8 +77,22 @@ impl Component for CassisReceive {
         let amount = use_state(|| 0u64);
         // An amount of fiat instead, turned into sats when the payer asks for the invoice. When the
         // payer chooses, they type it in the currency.
-        let in_fiat = use_state(|| false);
-        let fiat_text = use_state(String::new);
+        #[cfg(test)]
+        let demo = try_consume_context::<DemoReceive>();
+        let in_fiat = use_state(|| {
+            #[cfg(test)]
+            if demo.as_ref().is_some_and(|demo| demo.fiat.is_some()) {
+                return true;
+            }
+            false
+        });
+        let fiat_text = use_state(|| {
+            #[cfg(test)]
+            if let Some(fiat) = demo.as_ref().and_then(|demo| demo.fiat.clone()) {
+                return fiat;
+            }
+            String::new()
+        });
         let memo = use_state(String::new);
         // Whether the payer chooses the amount, and the page of the link asks them for it.
         let payer_chooses = use_state(|| false);
@@ -153,22 +176,24 @@ impl Component for CassisReceive {
             Stage::Asking => {
                 let fiat_hint = match (amount_error, link_amount, &*price.state().read()) {
                     (Some(error), _, _) => Some((error.to_owned(), NEGATIVE)),
-                    (None, Some(Amount::Fiat(value, currency)), FutureState::Fulfilled(Some(Ok(price)))) => Some((
+                    (
+                        None,
+                        Some(Amount::Fiat(value, _)),
+                        FutureState::Fulfilled(Some(Ok(price))),
+                    ) => Some((
                         format!(
-                            "1 BTC = {} now, so {} is {}. The rate is taken again when the payer asks for the invoice.",
-                            fmt::fiat(*price, currency),
-                            fmt::fiat(value, currency),
+                            "≈ {} (converted when paid)",
                             fmt::sats((value / price * 100_000_000.).round() as u64),
                         ),
                         colors.text_secondary,
                     )),
-                    (None, Some(Amount::Fiat(..)), FutureState::Fulfilled(Some(Err(e)))) => Some((
-                        format!("No exchange rate right now: {e}"),
-                        NEGATIVE,
-                    )),
-                    (None, Some(Amount::Fiat(..)), _) => {
-                        Some(("Waiting for the exchange rate…".to_owned(), colors.text_secondary))
+                    (None, Some(Amount::Fiat(..)), FutureState::Fulfilled(Some(Err(e)))) => {
+                        Some((format!("Exchange rate unavailable: {e}"), NEGATIVE))
                     }
+                    (None, Some(Amount::Fiat(..)), _) => Some((
+                        "Fetching exchange rate…".to_owned(),
+                        colors.text_secondary,
+                    )),
                     _ => None,
                 };
                 rect()
@@ -182,18 +207,6 @@ impl Component for CassisReceive {
                         in_fiat,
                         &[(false, "sat"), (true, currency().code())],
                     ))
-                    .maybe(payer_chooses() && in_fiat(), |el| {
-                        el.child(
-                            paragraph()
-                                .width(Size::fill())
-                                .font_size(12.)
-                                .color(colors.text_secondary)
-                                .span(format!(
-                                    "The payer types an amount in {}, and sees it in sats at the rate of the moment.",
-                                    currency()
-                                )),
-                        )
-                    })
                     .maybe(!payer_chooses() && !in_fiat(), |el| {
                         el.child(AmountKeypad {
                             amount,
@@ -202,15 +215,11 @@ impl Component for CassisReceive {
                         })
                     })
                     .maybe(!payer_chooses() && in_fiat(), |el| {
-                        el.child(
-                            Input::new(fiat_text)
-                                .width(Size::fill())
-                                .placeholder(if currency().decimals() == 0 {
-                                    "e.g. 1500"
-                                } else {
-                                    "e.g. 12.50"
-                                }),
-                        )
+                        el.child(FiatKeypad {
+                            amount: fiat_text,
+                            currency: currency(),
+                            presets: FIAT_PRESETS,
+                        })
                         .maybe_child(fiat_hint.map(|(text, color)| {
                             paragraph()
                                 .width(Size::fill())
@@ -222,7 +231,7 @@ impl Component for CassisReceive {
                     .child(
                         Input::new(memo)
                             .width(Size::fill())
-                            .placeholder("What it is for (optional)"),
+                            .placeholder("Description (optional)"),
                     )
                     .child({
                         let identity = identity.read().clone();
@@ -233,11 +242,7 @@ impl Component for CassisReceive {
                             .padding((4., 14.))
                             .maybe_child(payer_chooses().then(|| option_row(
                                     "Include identity",
-                                    if has_identity {
-                                        "Show the payer your name and picture"
-                                    } else {
-                                        "Set up a name or picture in Settings first"
-                                    },
+                                    (!has_identity).then_some("Set a name or picture in Settings"),
                                     Switch::new(WritableSetter::new(
                                         has_identity && with_identity(),
                                         move |on| with_identity.set(on),
@@ -251,7 +256,7 @@ impl Component for CassisReceive {
                             .maybe_child(payer_chooses().then(divider))
                             .maybe_child(payer_chooses().then(|| option_row(
                                 "Let the payer leave a note",
-                                "Kept with the payment, not in the invoice",
+                                None,
                                 Switch::new(WritableSetter::new(with_note(), move |on| {
                                     with_note.set(on)
                                 }))
@@ -260,11 +265,7 @@ impl Component for CassisReceive {
                             .maybe_child(payer_chooses().then(divider))
                             .child(option_row(
                                 "Allow reuse",
-                                if reusable {
-                                    "Each scan starts a new payment"
-                                } else {
-                                    "Scanning it again goes back to the same payment"
-                                },
+                                Some("Can be paid multiple times and saved by payers"),
                                 Switch::new(WritableSetter::new(reusable, move |on| {
                                     reuse.set(Some(on))
                                 }))
@@ -273,7 +274,7 @@ impl Component for CassisReceive {
                     })
                     .child(
                         wide_button(if busy() {
-                            "Making the link…"
+                            "Creating link…"
                         } else {
                             "Create link"
                         })
@@ -310,9 +311,7 @@ impl Component for CassisReceive {
                         .font_size(13.)
                         .color(colors.text_secondary)
                         .text_align(TextAlign::Center)
-                        .text(
-                            "Keep Crème open until you are paid: the link is answered from here. Each payment shows as it arrives.",
-                        ),
+                        .text("Keep Crème open to receive this payment."),
                 )
                 .child(
                     wide_button("New link")
@@ -334,8 +333,8 @@ impl Component for CassisReceive {
     }
 }
 
-/// A switch, with what it does.
-fn option_row(title: &'static str, subtitle: &'static str, switch: Switch) -> Rect {
+/// A switch, with an optional description.
+fn option_row(title: &'static str, subtitle: Option<&'static str>, switch: Switch) -> Rect {
     let colors = palette();
     rect()
         .horizontal()
@@ -349,20 +348,19 @@ fn option_row(title: &'static str, subtitle: &'static str, switch: Switch) -> Re
                 .width(Size::flex(1.))
                 .spacing(2.)
                 .child(label().text(title))
-                .child(
+                .maybe_child(subtitle.map(|subtitle| {
                     paragraph()
                         .width(Size::fill())
                         .font_size(12.)
                         .color(colors.text_secondary)
-                        .span(subtitle),
-                ),
+                        .span(subtitle)
+                })),
         )
         .child(switch)
 }
 
 /// What the payer will see of the identity.
 fn identity_sample(name: &Option<String>, picture: Option<Vec<u8>>) -> Rect {
-    let colors = palette();
     let name = name.clone().unwrap_or_default();
     rect()
         .horizontal()
@@ -371,21 +369,11 @@ fn identity_sample(name: &Option<String>, picture: Option<Vec<u8>>) -> Rect {
         .spacing(10.)
         .padding((0., 0., 12., 0.))
         .child(avatar(&name, picture.as_deref(), 36.))
-        .child(
-            rect()
-                .spacing(2.)
-                .child(
-                    label()
-                        .font_size(11.)
-                        .color(colors.text_secondary)
-                        .text("The payer sees"),
-                )
-                .child(label().text(if name.is_empty() {
-                    "Pay".to_owned()
-                } else {
-                    format!("Pay {name}")
-                })),
-        )
+        .child(label().text(if name.is_empty() {
+            "Pay".to_owned()
+        } else {
+            format!("Pay {name}")
+        }))
 }
 
 fn amount_heading(sats: u64) -> Rect {
@@ -408,7 +396,6 @@ impl Component for AddressReceive {
                 async move { engine.address().await }
             }
         });
-        let colors = palette();
         match &*address.state().read() {
             FutureState::Fulfilled(Ok((address, index))) => rect()
                 .width(Size::fill())
@@ -424,17 +411,6 @@ impl Component for AddressReceive {
                         .cross_align(Alignment::center())
                         .child(pill(format!("Address #{index}"), CASSIS_BRIGHT))
                         .child(pill("Confidential", ACCENT)),
-                )
-                .child(
-                    label()
-                        .width(Size::fill())
-                        .font_size(13.)
-                        .color(colors.text_secondary)
-                        .text_align(TextAlign::Center)
-                        .text(format!(
-                            "Takes L-BTC on {}. A new address shows once this one is paid.",
-                            engine.chain().name()
-                        )),
                 )
                 .into_element(),
             FutureState::Fulfilled(Err(e)) => notice(e.clone(), NEGATIVE).into_element(),

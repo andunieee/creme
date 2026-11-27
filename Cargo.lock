@@ -1742,6 +1742,7 @@ dependencies = [
  "freya",
  "freya-cop",
  "freya-hypereffect",
+ "freya-testing",
  "freya-winit",
  "futures",
  "getrandom 0.3.4",
@@ -2889,6 +2890,22 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.10",
+]
+
+[[package]]
+name = "freya-testing"
+version = "0.6.0-alpha.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "fb1c0300445c1f0488873dddd1ed7388a0ac3d6f05b3087f12a509f8afb20023"
+dependencies = [
+ "accesskit",
+ "freya-clipboard",
+ "freya-components",
+ "freya-core",
+ "freya-engine",
+ "futures-channel",
+ "ragnarok",
+ "torin",
 ]
 
 [[package]]

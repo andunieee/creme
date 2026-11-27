@@ -11,6 +11,8 @@ mod scan;
 #[cfg(target_os = "android")]
 mod scanner;
 mod screens;
+#[cfg(test)]
+mod shots;
 mod skin;
 mod state;
 mod ui;

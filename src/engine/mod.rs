@@ -59,6 +59,17 @@ struct Inner {
     changes: (async_channel::Sender<()>, async_channel::Receiver<()>),
     /// Told of each change to the Cassis payments, see [`Engine::watch_payments`].
     payments: tokio::sync::watch::Sender<()>,
+    /// What the chain shows in place of the wallet's, see [`Engine::demo`].
+    #[cfg(test)]
+    demo: Option<DemoChain>,
+}
+
+/// The coins and chain transactions a demo wallet shows, for screenshots: its LWK wallet never
+/// syncs.
+#[cfg(test)]
+pub struct DemoChain {
+    pub coins: WalletCoins,
+    pub transactions: Vec<TxView>,
 }
 
 impl Inner {
@@ -99,6 +110,29 @@ impl PartialEq for Engine {
 impl Engine {
     /// Open the wallet of `chain` in `dir`, creating it (with a new recovery phrase) on first use.
     pub fn start(dir: &Path, chain: Chain) -> Result<Self, String> {
+        let engine = Self::open(
+            dir,
+            chain,
+            #[cfg(test)]
+            None,
+        )?;
+        engine.0.runtime.spawn(engine.clone().open_portal());
+        engine.spawn_upkeep();
+        Ok(engine)
+    }
+
+    /// A wallet in `dir` that never syncs nor serves its portal, whose chain is `demo`: the
+    /// Cassis side is real, in its database.
+    #[cfg(test)]
+    pub fn demo(dir: &Path, chain: Chain, demo: DemoChain) -> Result<Self, String> {
+        Self::open(dir, chain, Some(demo))
+    }
+
+    fn open(
+        dir: &Path,
+        chain: Chain,
+        #[cfg(test)] demo: Option<DemoChain>,
+    ) -> Result<Self, String> {
         crate::install_crypto_provider();
         std::fs::create_dir_all(dir).map_err(|e| format!("create {}: {e}", dir.display()))?;
         let runtime = tokio::runtime::Builder::new_multi_thread()
@@ -147,13 +181,13 @@ impl Engine {
             // One is enough: what changed is read again whole.
             changes: async_channel::bounded(1),
             payments: tokio::sync::watch::Sender::new(()),
+            #[cfg(test)]
+            demo,
         }));
         engine
             .0
             .node
             .set_preimage_releaser(invoice::releaser(&engine.0));
-        engine.0.runtime.spawn(engine.clone().open_portal());
-        engine.spawn_upkeep();
         Ok(engine)
     }
 

@@ -150,38 +150,33 @@ impl Component for CoinPills {
             .width(Size::fill())
             .spacing(10.)
             .child(heading("Coins"))
-            .child(if self.coins.is_empty() {
-                empty_state("No coins yet.").into_element()
-            } else {
-                pills(
-                    self.coins
-                        .iter()
-                        .map(|c| {
-                            let outpoint = c.outpoint.clone();
-                            let (color, glyph) = match (c.height, c.change) {
-                                (None, _) => (PENDING, lucide::hourglass()),
-                                (Some(_), true) => (CASSIS_BRIGHT, lucide::refresh_cw()),
-                                (Some(_), false) => (ACCENT, lucide::droplet()),
-                            };
-                            coin_pill(
-                                drop_mark(color, glyph),
-                                fmt::sats(c.amount_sat),
-                                None,
-                                current.as_ref() == Some(&c.outpoint),
-                                color,
-                            )
-                            .key(outpoint.clone())
-                            .on_press(move |_| {
-                                let next = (open.read().as_ref() != Some(&outpoint))
-                                    .then(|| outpoint.clone());
-                                open.set(next);
-                            })
-                            .into_element()
+            .child(pills(
+                self.coins
+                    .iter()
+                    .map(|c| {
+                        let outpoint = c.outpoint.clone();
+                        let (color, glyph) = match (c.height, c.change) {
+                            (None, _) => (PENDING, lucide::hourglass()),
+                            (Some(_), true) => (CASSIS_BRIGHT, lucide::refresh_cw()),
+                            (Some(_), false) => (ACCENT, lucide::droplet()),
+                        };
+                        coin_pill(
+                            drop_mark(color, glyph),
+                            fmt::sats(c.amount_sat),
+                            None,
+                            current.as_ref() == Some(&c.outpoint),
+                            color,
+                        )
+                        .key(outpoint.clone())
+                        .on_press(move |_| {
+                            let next = (open.read().as_ref() != Some(&outpoint))
+                                .then(|| outpoint.clone());
+                            open.set(next);
                         })
-                        .collect(),
-                )
-                .into_element()
-            })
+                        .into_element()
+                    })
+                    .collect(),
+            ))
             .maybe_child(details)
     }
 }
@@ -214,15 +209,18 @@ impl Component for LockedPills {
                         kv_row("Amount", fmt::sats(h.amount_sat)),
                         kv_row("Network", h.network.clone()),
                         kv_row(
-                            "Refundable from",
-                            format!("block {}", fmt::group_thousands(h.refund_height.into())),
+                            "Refundable",
+                            format!(
+                                "Block {} (~{})",
+                                fmt::group_thousands(h.refund_height.into()),
+                                fmt::relative(h.refundable_at)
+                            ),
                         ),
-                        kv_row("About", fmt::relative_and_when(h.refundable_at)),
                         field("Payment hash", h.payment_hash.clone()),
                         field("Lockup", h.lockup.clone()),
                     ]))
                     .maybe(link, |el| {
-                        el.child(wide_button("Open the payment").outline().on_press({
+                        el.child(wide_button("View payment").outline().on_press({
                             let mut selected_tx = selected_tx;
                             move |_| {
                                 selected_tx.set(Some(hash.clone()));
