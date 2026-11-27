@@ -1,16 +1,19 @@
-use std::{cell::RefCell, rc::Rc};
+use std::{cell::RefCell, pin::pin, rc::Rc, time::Duration};
 
 use crate::skin::CremeSkin;
-use freya::{icons::lucide, prelude::*};
+use freya::{icons::lucide, prelude::*, router::RouterContext};
 use freya_cop::{CopEvent, CopSession, CopView, InvoiceOffer, InvoiceRequest};
+use futures::future::{Either, select};
 
 use crate::{
+    app::Route,
     engine::{
-        Engine, PaymentNotes, PaymentOffer,
-        store::{CopSession as StoredSession, CopSessionId, unix_now},
+        Engine, PaidInvoice, PaymentNotes, PaymentOffer, RouteOption,
+        store::{CassisStatus, CopSession as StoredSession, CopSessionId, hop_fees_msat, unix_now},
     },
     fmt,
-    state::PendingFlow,
+    screens::route_rows,
+    state::{FlowRequest, PendingFlow, SelectedTx},
     ui::*,
 };
 
@@ -24,10 +27,84 @@ pub(crate) enum Sheet {
     /// The server offers money.
     Receive {
         request: InvoiceRequest,
-        /// Whether the server pays on Liquid, where the wallet receives.
-        receivable: bool,
     },
     Message(Result<String, String>),
+}
+
+/// An invoice the wallet sent for what the server offers, followed until it is paid.
+#[derive(Clone, PartialEq)]
+struct Receiving {
+    payment_hash: String,
+    amount_sat: u64,
+    expires_at: u64,
+    status: ReceivingStatus,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum ReceivingStatus {
+    Waiting,
+    Paid,
+    Expired,
+}
+
+/// The order flow open now, with what the wallet shows over its page. The shell holds it so the
+/// flow stays open while a payment made in it is looked at.
+#[derive(Clone, Copy)]
+pub struct OpenOrder {
+    session: State<Option<Rc<RefCell<CopSession>>>>,
+    sheet: State<Option<Sheet>>,
+    receiving: State<Option<Receiving>>,
+}
+
+impl OpenOrder {
+    /// Opens the flow of `request` in place of the one held, unless it is that one.
+    fn open(mut self, request: FlowRequest, engine: &Engine) {
+        let held = self
+            .session
+            .peek()
+            .as_ref()
+            .map(|s| s.borrow().session().to_owned());
+        if request.session.is_some() && request.session == held {
+            return;
+        }
+        self.close();
+        // Back in a flow, the invoice it still waits to be paid.
+        let receiving = request
+            .session
+            .as_deref()
+            .and_then(|session| engine.awaited_in(session))
+            .map(|t| Receiving {
+                payment_hash: t.payment_hash.0,
+                amount_sat: t.amount_sat,
+                expires_at: t.expires_at,
+                status: ReceivingStatus::Waiting,
+            });
+        let session = CopSession::open(&engine.handle(), request.uri, request.session, None);
+        remember(engine, &session);
+        self.receiving.set(receiving);
+        self.session.set(Some(Rc::new(RefCell::new(session))));
+    }
+
+    /// Ends the flow held, if there is one.
+    pub fn close(mut self) {
+        if self.session.peek().is_none() {
+            return;
+        }
+        self.session.set(None);
+        self.sheet.set(None);
+        self.receiving.set(None);
+    }
+}
+
+/// Holds the open order flow for the screens below.
+pub fn use_open_order_provider() -> OpenOrder {
+    let order = OpenOrder {
+        session: use_state(|| None),
+        sheet: use_state(|| None),
+        receiving: use_state(|| None),
+    };
+    use_provide_context(move || order);
+    order
 }
 
 /// An order flow: the server's page, and the wallet's own screens for what it asks to be paid.
@@ -37,21 +114,67 @@ pub struct OrderScreen;
 impl Component for OrderScreen {
     fn render(&self) -> impl IntoElement {
         let engine = use_engine();
+        let refresh = use_refresh();
         let mut pending = use_consume::<PendingFlow>().0;
-        let sheet = use_state(|| None::<Sheet>);
+        let order = use_consume::<OpenOrder>();
+        let OpenOrder {
+            sheet,
+            mut receiving,
+            ..
+        } = order;
 
-        // The session lives as long as this screen: leaving it ends the flow.
-        let session = use_hook({
+        // The shell holds the flow, which outlives this screen: it ends it once neither its page
+        // nor one of its payments shows.
+        use_hook({
             let engine = engine.clone();
             move || {
-                let request = pending.write().take()?;
-                let session =
-                    CopSession::open(&engine.handle(), request.uri, request.session, None);
-                remember(&engine, &session);
-                Some(Rc::new(RefCell::new(session)))
+                if let Some(request) = pending.write().take() {
+                    order.open(request, &engine);
+                }
             }
         });
-        let Some(session) = session else {
+        // The invoice the wallet sent is paid once the node has claimed the payment, which the
+        // history tells of. Reading the invoice here starts the wait over for each one sent.
+        use_future({
+            let engine = engine.clone();
+            move || {
+                let waiting = receiving
+                    .read()
+                    .clone()
+                    .filter(|r| r.status == ReceivingStatus::Waiting);
+                let engine = engine.clone();
+                async move {
+                    let Some(r) = waiting else {
+                        return;
+                    };
+                    let mut changes = engine.watch_payments();
+                    let left = r.expires_at.saturating_sub(unix_now());
+                    let mut expired = async_io::Timer::after(Duration::from_secs(left));
+                    let status = loop {
+                        if engine.payment_status(&r.payment_hash) == Some(CassisStatus::Done) {
+                            break ReceivingStatus::Paid;
+                        }
+                        match select(pin!(changes.changed()), &mut expired).await {
+                            Either::Left((Ok(()), _)) => {}
+                            Either::Left((Err(_), _)) => return,
+                            Either::Right(_) => break ReceivingStatus::Expired,
+                        }
+                    };
+                    if let Some(now) = receiving
+                        .write()
+                        .as_mut()
+                        .filter(|now| now.payment_hash == r.payment_hash)
+                    {
+                        now.status = status;
+                    }
+                    if status == ReceivingStatus::Paid {
+                        bump(refresh);
+                    }
+                }
+            }
+        });
+
+        let Some(session) = order.session.read().clone() else {
             return rect()
                 .expanded()
                 .child(page_header("Order", true))
@@ -114,10 +237,27 @@ impl Component for OrderScreen {
                             ),
                     ),
             )
+            .maybe_child(
+                receiving
+                    .read()
+                    .clone()
+                    .filter(|_| sheet.read().is_none())
+                    .map(|r| {
+                        rect()
+                            .layer(Layer::Overlay)
+                            .position(Position::new_absolute().bottom(16.).left(16.).right(16.))
+                            .width(Size::func(|ctx| Some(ctx.parent - 32.)))
+                            .child(ReceivingBar {
+                                receiving: r,
+                                dismiss: receiving,
+                            })
+                    }),
+            )
             .maybe_child(sheet.read().clone().map(|s| {
                 SheetView {
                     sheet: s,
                     state: sheet,
+                    receiving,
                     session: session.clone(),
                     peer: name,
                 }
@@ -149,20 +289,97 @@ fn handle_event(engine: &Engine, mut sheet: State<Option<Sheet>>, event: CopEven
                 }
             });
         }
-        CopEvent::InvoiceRequest(request) => {
-            let receivable = engine.can_receive_on(&request.networks);
-            sheet.set(Some(Sheet::Receive {
-                request,
-                receivable,
-            }));
-        }
+        // The wallet takes it on Liquid; Cassis routes a payment from any other network.
+        CopEvent::InvoiceRequest(request) => sheet.set(Some(Sheet::Receive { request })),
         CopEvent::Closed(_) => {}
+    }
+}
+
+/// The invoice the wallet sent for what the server offers: whether it is paid yet, and the way
+/// to its payment.
+#[derive(PartialEq)]
+struct ReceivingBar {
+    receiving: Receiving,
+    dismiss: State<Option<Receiving>>,
+}
+
+impl Component for ReceivingBar {
+    fn render(&self) -> impl IntoElement {
+        let colors = palette();
+        let mut dismiss = self.dismiss;
+        let mut selected = use_consume::<SelectedTx>().0;
+        let Receiving {
+            payment_hash,
+            amount_sat,
+            status,
+            ..
+        } = self.receiving.clone();
+        let amount = fmt::sats(amount_sat);
+        let (glyph, color, text) = match status {
+            ReceivingStatus::Waiting => {
+                (lucide::loader(), PENDING, format!("Waiting for {amount}"))
+            }
+            ReceivingStatus::Paid => (
+                lucide::circle_check(),
+                POSITIVE,
+                format!("{amount} received"),
+            ),
+            ReceivingStatus::Expired => (
+                lucide::circle_alert(),
+                NEGATIVE,
+                format!("Invoice for {amount} expired"),
+            ),
+        };
+        rect()
+            .width(Size::fill())
+            .horizontal()
+            .content(Content::flex())
+            .cross_align(Alignment::center())
+            .padding((12., 16.))
+            .spacing(12.)
+            .corner_radius(20.)
+            .background(colors.surface_secondary)
+            .border(
+                Border::new()
+                    .fill(colors.border)
+                    .width(1.)
+                    .alignment(BorderAlignment::Inner),
+            )
+            .shadow(float_shadow())
+            .child(icon(glyph, 20., color))
+            .child(
+                label()
+                    .width(Size::flex(1.))
+                    .max_lines(1)
+                    .text_overflow(TextOverflow::Ellipsis)
+                    .text(text),
+            )
+            .child(
+                Button::new()
+                    .cursor(CursorIcon::Pointer)
+                    .filled()
+                    .on_press(move |_| {
+                        selected.set(Some(payment_hash.clone()));
+                        let _ = RouterContext::get().push(Route::Transaction);
+                    })
+                    .child("View"),
+            )
+            .child(
+                rect()
+                    .padding(6.)
+                    .corner_radius(99.)
+                    .background(colors.surface_tertiary)
+                    .cursor(CursorIcon::Pointer)
+                    .on_press(move |_| dismiss.set(None))
+                    .child(icon(lucide::x(), 18., colors.text_primary)),
+            )
     }
 }
 
 struct SheetView {
     sheet: Sheet,
     state: State<Option<Sheet>>,
+    receiving: State<Option<Receiving>>,
     session: Rc<RefCell<CopSession>>,
     peer: Option<String>,
 }
@@ -171,6 +388,7 @@ impl PartialEq for SheetView {
     fn eq(&self, other: &Self) -> bool {
         self.sheet == other.sheet
             && self.state == other.state
+            && self.receiving == other.receiving
             && Rc::ptr_eq(&self.session, &other.session)
             && self.peer == other.peer
     }
@@ -182,16 +400,7 @@ impl PartialEq for Sheet {
             (Sheet::Pay { offer: a, memo: x }, Sheet::Pay { offer: b, memo: y }) => {
                 a == b && x == y
             }
-            (
-                Sheet::Receive {
-                    request: a,
-                    receivable: x,
-                },
-                Sheet::Receive {
-                    request: b,
-                    receivable: y,
-                },
-            ) => a == b && x == y,
+            (Sheet::Receive { request: a }, Sheet::Receive { request: b }) => a == b,
             (Sheet::Message(a), Sheet::Message(b)) => a == b,
             _ => false,
         }
@@ -211,13 +420,10 @@ impl Component for SheetView {
                 peer: self.peer.clone(),
                 cop_session: Some(self.session.borrow().session().to_owned()),
             })),
-            Sheet::Receive {
-                request,
-                receivable,
-            } => overlay(card.child(ReceiveCard {
+            Sheet::Receive { request } => overlay(card.child(ReceiveCard {
                 request: request.clone(),
-                receivable: *receivable,
                 state,
+                receiving: self.receiving,
                 session: self.session.clone(),
                 peer: self.peer.clone(),
             })),
@@ -231,7 +437,7 @@ pub(crate) fn sheet_card() -> Rect {
     rect()
         .vertical()
         .width(Size::fill())
-        .max_width(Size::px(440.))
+        .max_width(Size::px(640.))
         .padding(20.)
         .spacing(14.)
         .corner_radius(28.)
@@ -279,8 +485,55 @@ impl Component for PayCard {
         let refresh = use_refresh();
         let colors = palette();
         let mut busy = use_state(|| false);
+        let mut outcome = use_state(|| None::<Result<PaidInvoice, String>>);
+        // The route to pay over, picked among the others.
+        let chosen = use_state(|| None::<RouteOption>);
+        let mut show_invoice = use_state(|| false);
         let mut state = self.state;
         let offer = self.offer.clone();
+
+        let failure = match &*outcome.read() {
+            Some(Err(error)) => Some(error.clone()),
+            _ => None,
+        };
+        let failed = failure.is_some();
+        // An attempt that locked coins cannot be followed by another: the payee could still claim
+        // the first one.
+        let locked = failed && engine.locked_for(&offer.payment_hash());
+
+        if let Some(Ok(paid)) = outcome.read().clone() {
+            return rect()
+                .width(Size::fill())
+                .spacing(14.)
+                .center()
+                .child(icon_badge(
+                    lucide::circle_check(),
+                    72.,
+                    POSITIVE,
+                    POSITIVE.with_a(40),
+                ))
+                .child(
+                    label()
+                        .font_size(22.)
+                        .font_weight(FontWeight::BOLD)
+                        .text("Payment sent"),
+                )
+                .child(amount(paid.amount_sat, 38., colors.text_primary))
+                .maybe_child((paid.fee_sat > 0).then(|| {
+                    label()
+                        .color(colors.text_secondary)
+                        .text(format!("Fees {}", fmt::sats(paid.fee_sat)))
+                }))
+                .maybe_child((!offer.direct).then(|| PaymentRoute {
+                    payment_hash: offer.payment_hash(),
+                }))
+                .child(
+                    wide_button("Done")
+                        .filled()
+                        .on_press(move |_| state.set(None)),
+                )
+                .into_element();
+        }
 
         let pay = {
             let (engine, offer) = (engine.clone(), offer.clone());
@@ -291,29 +544,51 @@ impl Component for PayCard {
             };
             move |_| {
                 busy.set(true);
+                outcome.set(None);
                 let (engine, offer, notes) = (engine.clone(), offer.clone(), notes.clone());
+                let route = chosen.peek().clone();
                 spawn(async move {
-                    let outcome = engine.pay(&offer, notes).await;
+                    let paid = engine.pay(&offer, notes, route).await;
                     bump(refresh);
                     busy.set(false);
-                    state.set(Some(Sheet::Message(outcome.map(|paid| {
-                        if paid.fee_sat > 0 {
-                            format!(
-                                "Paid {} (fees {})",
-                                fmt::sats(paid.amount_sat),
-                                fmt::sats(paid.fee_sat)
-                            )
-                        } else {
-                            format!("Paid {}", fmt::sats(paid.amount_sat))
-                        }
-                    }))));
+                    outcome.set(Some(paid));
                 });
             }
+        };
+
+        // The state of the payment, large enough to see before the amount.
+        let status = if busy() {
+            Some(status_hero(
+                lucide::loader(),
+                PENDING,
+                "Payment pending",
+                Some("Locking your coins and paying the invoice.".to_owned()),
+            ))
+        } else {
+            failure.map(|error| {
+                status_hero(
+                    lucide::circle_alert(),
+                    NEGATIVE,
+                    "Payment failed",
+                    Some(error),
+                )
+            })
         };
 
         rect()
             .width(Size::fill())
             .spacing(14.)
+            .maybe_child(status)
+            .maybe_child(failed.then(|| PaymentRoute {
+                payment_hash: offer.payment_hash(),
+            }))
+            .maybe_child(
+                (failed && !locked && !offer.direct && !busy()).then(|| RouteChoice {
+                    offer: offer.clone(),
+                    chosen,
+                    retry: true,
+                }),
+            )
             .child(
                 rect()
                     .horizontal()
@@ -347,16 +622,28 @@ impl Component for PayCard {
                             .map(|d| kv_row("For", d).into_element()),
                     )
                     .maybe_child(self.memo.clone().map(|m| kv_row("Note", m).into_element()))
-                    .child(kv_row(
-                        "Paid",
-                        if offer.direct {
-                            "Straight on Liquid".to_owned()
-                        } else {
-                            format!("Routed to {}", offer.networks.join(", "))
-                        },
-                    ))
+                    .maybe_child(
+                        offer
+                            .direct
+                            .then(|| kv_row("Paid", "Straight on Liquid").into_element()),
+                    )
                     .child(kv_row("Expires", fmt::relative(offer.expires_at))),
             )
+            .child(
+                wide_button(if show_invoice() {
+                    "Hide invoice details"
+                } else {
+                    "Show invoice details"
+                })
+                .flat()
+                .on_press(move |_| show_invoice.toggle()),
+            )
+            .maybe_child(show_invoice().then(|| invoice_details(&offer)))
+            .maybe_child((!offer.direct && !failed && !busy()).then(|| RouteChoice {
+                offer: offer.clone(),
+                chosen,
+                retry: false,
+            }))
             .child(
                 rect()
                     .horizontal()
@@ -386,10 +673,16 @@ impl Component for PayCard {
                     ),
             )
             .child(
-                wide_button(if busy() { "Paying…" } else { "Pay" })
-                    .filled()
-                    .enabled(offer.enough && !busy())
-                    .on_press(pay),
+                wide_button(if busy() {
+                    "Paying…"
+                } else if failed {
+                    "Retry"
+                } else {
+                    "Pay"
+                })
+                .filled()
+                .enabled(offer.enough && !busy() && !locked)
+                .on_press(pay),
             )
             .child(
                 wide_button("Not now")
@@ -397,14 +690,201 @@ impl Component for PayCard {
                     .enabled(!busy())
                     .on_press(move |_| state.set(None)),
             )
+            .into_element()
+    }
+}
+
+/// Everything the invoice says, and the invoice itself, to check or copy.
+fn invoice_details(offer: &PaymentOffer) -> Rect {
+    let mut rows: Vec<Rect> = offer
+        .fields()
+        .into_iter()
+        .map(|(name, value)| field(name, value))
+        .collect();
+    rows.push(field("Invoice", offer.json()));
+    card(rows)
+}
+
+/// The routes an invoice can be paid over, to pick one from; after a failed attempt, the ones
+/// around the hops it failed at. The cheapest is picked to start with.
+#[derive(PartialEq)]
+struct RouteChoice {
+    offer: PaymentOffer,
+    chosen: State<Option<RouteOption>>,
+    /// An earlier attempt failed.
+    retry: bool,
+}
+
+impl Component for RouteChoice {
+    fn render(&self) -> impl IntoElement {
+        let engine = use_engine();
+        let colors = palette();
+        let mut chosen = self.chosen;
+        let mut found = use_state(|| None::<Result<Vec<RouteOption>, String>>);
+        use_future({
+            let (engine, offer) = (engine.clone(), self.offer.clone());
+            move || {
+                let (engine, offer) = (engine.clone(), offer.clone());
+                async move {
+                    let routes = engine.routes(&offer, 3).await;
+                    chosen.set(routes.as_ref().ok().and_then(|r| r.first().cloned()));
+                    found.set(Some(routes));
+                }
+            }
+        });
+
+        let content: Element = match &*found.read() {
+            None => label()
+                .color(colors.text_secondary)
+                .text(if self.retry {
+                    "Looking for other routes…"
+                } else {
+                    "Looking for routes…"
+                })
+                .into(),
+            Some(Err(error)) => label()
+                .color(colors.text_secondary)
+                .text(if self.retry {
+                    format!("No other route: {error}")
+                } else {
+                    format!("No route: {error}")
+                })
+                .into(),
+            Some(Ok(routes)) => {
+                let mut list = rect().width(Size::fill()).spacing(4.);
+                for option in routes {
+                    let selected = chosen.read().as_ref() == Some(option);
+                    let routers = option
+                        .hops
+                        .iter()
+                        .map(|hop| hop.router_name())
+                        .collect::<Vec<_>>()
+                        .join(" → ");
+                    let networks = option
+                        .hops
+                        .first()
+                        .map(|hop| fmt::network_name(&hop.from))
+                        .into_iter()
+                        .chain(option.hops.iter().map(|hop| fmt::network_name(&hop.to)))
+                        .collect::<Vec<_>>()
+                        .join(" → ");
+                    let pick = option.clone();
+                    list = list.child(
+                        rect()
+                            .width(Size::fill())
+                            .padding((8., 10.))
+                            .spacing(2.)
+                            .corner_radius(12.)
+                            .background(if selected {
+                                ACCENT.with_a(40)
+                            } else {
+                                Color::TRANSPARENT
+                            })
+                            .cursor(CursorIcon::Pointer)
+                            .on_press(move |_| chosen.set(Some(pick.clone())))
+                            .child(
+                                rect()
+                                    .horizontal()
+                                    .width(Size::fill())
+                                    .content(Content::flex())
+                                    .spacing(12.)
+                                    .cross_align(Alignment::center())
+                                    .child(
+                                        label()
+                                            .width(Size::flex(1.))
+                                            .max_lines(1)
+                                            .text_overflow(TextOverflow::Ellipsis)
+                                            .text(routers),
+                                    )
+                                    .child(label().max_lines(1).text(fmt::msat(option.fee_msat))),
+                            )
+                            .child(
+                                label()
+                                    .font_size(12.)
+                                    .color(colors.text_secondary)
+                                    .max_lines(1)
+                                    .text_overflow(TextOverflow::Ellipsis)
+                                    .text(networks),
+                            ),
+                    );
+                }
+                list.into()
+            }
+        };
+        rect()
+            .width(Size::fill())
+            .spacing(4.)
+            .child(
+                label()
+                    .font_size(13.)
+                    .color(colors.text_secondary)
+                    .text(if self.retry {
+                        "Try again over"
+                    } else {
+                        "Route"
+                    }),
+            )
+            .child(content)
+    }
+}
+
+/// The route a payment of the sheet went over, once it has one. The routers' names come in after
+/// the payment.
+#[derive(PartialEq)]
+struct PaymentRoute {
+    payment_hash: String,
+}
+
+impl Component for PaymentRoute {
+    fn render(&self) -> impl IntoElement {
+        let engine = use_engine();
+        let colors = palette();
+        let mut changed = use_state(|| 0u64);
+        use_future({
+            let engine = engine.clone();
+            move || {
+                let mut changes = engine.watch_payments();
+                async move {
+                    while changes.changed().await.is_ok() {
+                        *changed.write() += 1;
+                    }
+                }
+            }
+        });
+        let _ = changed.read();
+        let payment = engine
+            .payment(&self.payment_hash)
+            .filter(|t| !t.route.is_empty());
+        rect().width(Size::fill()).maybe_child(payment.map(|t| {
+            let fees = hop_fees_msat(
+                &t.route,
+                t.invoice
+                    .as_ref()
+                    .map_or(t.amount_sat * 1000, |i| i.0.body.amount_msat),
+            );
+            rect()
+                .width(Size::fill())
+                .spacing(4.)
+                .child(
+                    label()
+                        .font_size(13.)
+                        .color(colors.text_secondary)
+                        .text("Route"),
+                )
+                .children(
+                    route_rows(&t.route, &fees, t.failed_hop)
+                        .into_iter()
+                        .map(Rect::into_element),
+                )
+        }))
     }
 }
 
 /// The server offers money: the wallet makes an invoice for it, if the payer accepts.
 struct ReceiveCard {
     request: InvoiceRequest,
-    receivable: bool,
     state: State<Option<Sheet>>,
+    receiving: State<Option<Receiving>>,
     session: Rc<RefCell<CopSession>>,
     peer: Option<String>,
 }
@@ -412,8 +892,8 @@ struct ReceiveCard {
 impl PartialEq for ReceiveCard {
     fn eq(&self, other: &Self) -> bool {
         self.request == other.request
-            && self.receivable == other.receivable
             && self.state == other.state
+            && self.receiving == other.receiving
             && Rc::ptr_eq(&self.session, &other.session)
             && self.peer == other.peer
     }
@@ -426,6 +906,7 @@ impl Component for ReceiveCard {
         let colors = palette();
         let mut busy = use_state(|| false);
         let mut state = self.state;
+        let mut receiving = self.receiving;
         let request = self.request.clone();
 
         let accept = {
@@ -443,6 +924,7 @@ impl Component for ReceiveCard {
                     session.clone(),
                     peer.clone(),
                 );
+                let cop_session = session.borrow().session().to_owned();
                 spawn(async move {
                     let outcome = engine
                         .invoice_for_offer(
@@ -450,17 +932,27 @@ impl Component for ReceiveCard {
                             request.memo.clone(),
                             request.expires_in,
                             peer,
+                            Some(cop_session),
                         )
                         .await;
                     bump(refresh);
                     busy.set(false);
-                    state.set(Some(Sheet::Message(outcome.map(|invoice| {
-                        session.borrow_mut().send_invoice(invoice);
-                        format!(
-                            "Invoice sent. {} will arrive when the server pays it.",
-                            fmt::sats(request.amount_sat)
-                        )
-                    }))));
+                    match outcome {
+                        Ok((invoice, payment_hash)) => {
+                            session.borrow_mut().send_invoice(invoice);
+                            state.set(None);
+                            let expires_at = engine
+                                .payment(&payment_hash)
+                                .map_or(u64::MAX, |t| t.expires_at);
+                            receiving.set(Some(Receiving {
+                                payment_hash,
+                                amount_sat: request.amount_sat,
+                                expires_at,
+                                status: ReceivingStatus::Waiting,
+                            }));
+                        }
+                        Err(error) => state.set(Some(Sheet::Message(Err(error)))),
+                    }
                 });
             }
         };
@@ -481,16 +973,6 @@ impl Component for ReceiveCard {
                     .clone()
                     .map(|m| kv_row("For", m).into_element()),
             )
-            .maybe(!self.receivable, |el| {
-                el.child(notice(
-                    format!(
-                        "It pays on {}, and this wallet receives on {} only.",
-                        request.networks.join(", "),
-                        engine.chain().id
-                    ),
-                    NEGATIVE,
-                ))
-            })
             .child(
                 wide_button(if busy() {
                     "Making the invoice…"
@@ -498,7 +980,7 @@ impl Component for ReceiveCard {
                     "Accept"
                 })
                 .filled()
-                .enabled(self.receivable && !busy())
+                .enabled(!busy())
                 .on_press(accept),
             )
             .child(

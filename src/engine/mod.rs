@@ -25,7 +25,7 @@ use cassis_wallet::{Home, Node, NodeConfig};
 use liquid::LiquidWallet;
 use store::Db;
 
-pub use cassis::{PaymentNotes, PaymentOffer, normalize_relay};
+pub use cassis::{PaidInvoice, PaymentNotes, PaymentOffer, RouteOption, normalize_relay};
 pub use coins::{CoinView, LockedHtlcView, WalletCoins};
 pub use liquid::{Chain, SendAmount, SendPreview};
 pub use portal::ReceiveLink;
@@ -53,6 +53,8 @@ struct Inner {
     sync_error: Mutex<Option<String>>,
     /// Told when the wallet changed on its own, see [`Engine::changes`].
     changes: (async_channel::Sender<()>, async_channel::Receiver<()>),
+    /// Told of each change to the Cassis payments, see [`Engine::watch_payments`].
+    payments: tokio::sync::watch::Sender<()>,
 }
 
 impl Inner {
@@ -62,6 +64,16 @@ impl Inner {
 
     fn sync_error(&self) -> MutexGuard<'_, Option<String>> {
         self.sync_error.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Keep a Cassis payment, and tell those watching the payments.
+    fn save_payment(&self, row: &store::CassisTx) -> Result<(), String> {
+        self.db
+            .cassis_txes()
+            .upsert(row)
+            .map_err(|e| e.to_string())?;
+        self.payments.send_replace(());
+        Ok(())
     }
 }
 
@@ -127,6 +139,7 @@ impl Engine {
             sync_error: Mutex::default(),
             // One is enough: what changed is read again whole.
             changes: async_channel::bounded(1),
+            payments: tokio::sync::watch::Sender::new(()),
         }));
         engine
             .0
@@ -201,6 +214,11 @@ impl Engine {
 
     fn changed(&self) {
         let _ = self.0.changes.0.try_send(());
+    }
+
+    /// Changes each time a Cassis payment is added or edited, as when the node claims one.
+    pub fn watch_payments(&self) -> tokio::sync::watch::Receiver<()> {
+        self.0.payments.subscribe()
     }
 
     /// Bring the wallet up to the chain now, as the screens ask when pulled. Tells

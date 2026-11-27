@@ -4,16 +4,24 @@
 //! of payments from its coins and claims the ones it is paid into itself. An invoice on another
 //! network is paid over a route from Liquid.
 
-use std::collections::HashSet;
+use std::{
+    collections::{HashMap, HashSet},
+    sync::Arc,
+};
 
-use cassis_core::{Invoice, routing::RouteAnnouncement, sats_for_msat};
+use cassis_core::{
+    Invoice, InvoiceReceiver, NetworkId,
+    routing::{HopId, RouteAnnouncement},
+    sats_for_msat,
+};
+use cassis_wallet::node::PayRoute;
 use serde_json::Value;
 
 use super::{
-    Engine, invoice,
+    Engine, Inner, invoice,
     store::{
         CassisDirection, CassisStatus, CassisTx, CassisTxHash, CopSessionId, HtlcStep, RouteHop,
-        Setting, SettingKey, unix_now,
+        Setting, SettingKey, StoredInvoice, unix_now,
     },
 };
 
@@ -27,8 +35,6 @@ pub struct PaymentOffer {
     pub payee: String,
     pub description: Option<String>,
     pub expires_at: u64,
-    /// The networks the payee takes it on.
-    pub networks: Vec<String>,
     /// Whether it is paid straight on Liquid, rather than over a route.
     pub direct: bool,
     pub balance_sat: u64,
@@ -36,10 +42,94 @@ pub struct PaymentOffer {
     pub enough: bool,
 }
 
+impl PaymentOffer {
+    pub fn payment_hash(&self) -> String {
+        self.invoice.body.payment_hash.to_string()
+    }
+
+    /// Everything the invoice says, field by field, as names and values.
+    pub fn fields(&self) -> Vec<(String, String)> {
+        let body = &self.invoice.body;
+        let receiver = &self.invoice.receiver;
+        let mut fields = vec![(
+            "Kind".to_owned(),
+            match receiver {
+                InvoiceReceiver::Direct(_) => "Direct: signed and paid at the payee",
+                InvoiceReceiver::Gateway(_) => {
+                    "Gateway: signed by a gateway paid in the payee's place, and the payee"
+                }
+                InvoiceReceiver::Delegated(_) => {
+                    "Delegated: issued by a gateway under the payee's standing authorization"
+                }
+            }
+            .to_owned(),
+        )];
+        fields.push(("Payee".into(), receiver.payee().to_string()));
+        if let Some(gateway) = receiver.gateway() {
+            fields.push(("Gateway".into(), gateway.to_string()));
+        }
+        if let InvoiceReceiver::Delegated(delegated) = receiver {
+            fields.push((
+                "Preimage server".into(),
+                delegated.preimage_server.to_string(),
+            ));
+        }
+        fields.push(("Payment hash".into(), body.payment_hash.to_string()));
+        fields.push(("Amount".into(), format!("{} msat", body.amount_msat)));
+        fields.push((
+            "Expires".into(),
+            format!(
+                "{} ({})",
+                crate::fmt::relative_and_when(body.expires_at),
+                body.expires_at
+            ),
+        ));
+        if let Some(description) = &body.description {
+            fields.push(("Description".into(), description.clone()));
+        }
+        for entry in &body.networks {
+            let network = entry.target.network();
+            fields.push((
+                format!("Pay on {}", crate::fmt::network_name(&network.0)),
+                format!(
+                    "Lock to {}, in an HTLC that expires at least {} s after the claim",
+                    entry.target.target_string(),
+                    self.invoice.incoming_delta_for(network)
+                ),
+            ));
+        }
+        if let Some(relay) = &body.iroh_relay {
+            fields.push(("Relay".into(), relay.clone()));
+        }
+        if let Some(metadata) = &body.metadata {
+            fields.push((
+                format!("Metadata ({} bytes)", metadata.as_bytes().len()),
+                lowercase_hex::encode(metadata.as_bytes()),
+            ));
+        }
+        fields
+    }
+
+    /// The invoice as it was sent, indented.
+    pub fn json(&self) -> String {
+        serde_json::to_string_pretty(&self.invoice).unwrap_or_default()
+    }
+}
+
 impl PartialEq for PaymentOffer {
     fn eq(&self, other: &Self) -> bool {
         self.invoice.body.payment_hash == other.invoice.body.payment_hash
     }
+}
+
+/// A route an invoice can be paid over, as the payment screen lists them.
+#[derive(Clone, Debug, PartialEq)]
+pub struct RouteOption {
+    route: PayRoute,
+    /// Its hops: none when the invoice is paid directly.
+    pub hops: Vec<RouteHop>,
+    /// What it costs on top of the invoice, chain fees aside.
+    pub fee_msat: u64,
 }
 
 /// What the history keeps of a payment besides the invoice.
@@ -79,12 +169,47 @@ pub fn normalize_relay(relay: &str) -> Option<String> {
 
 fn route_hop(hop: &RouteAnnouncement) -> RouteHop {
     RouteHop {
-        node: hop.node_pubkey.to_string(),
+        node: hop.node_pubkey.to_hex(),
         from: hop.from.0.clone(),
         to: hop.to.0.clone(),
         fee_base_msat: hop.fee_base_msat,
         fee_ppm: hop.fee_ppm,
+        name: None,
     }
+}
+
+/// The announced hops `hops` were made from, to route around.
+fn hop_ids(hops: &[RouteHop]) -> HashSet<HopId> {
+    hops.iter()
+        .filter_map(|hop| {
+            Some(HopId {
+                node_pubkey: hop.router_key()?,
+                from: NetworkId(hop.from.clone()),
+                to: NetworkId(hop.to.clone()),
+            })
+        })
+        .collect()
+}
+
+/// Notes the names the routers of a payment published, which can take a while to fetch, so the
+/// payment does not wait for them.
+fn name_routers(inner: Arc<Inner>, payment_hash: String, route: Vec<RouteAnnouncement>) {
+    if route.is_empty() {
+        return;
+    }
+    tokio::spawn(async move {
+        let names = futures::future::join_all(route.iter().map(|hop| hop.name())).await;
+        if names.iter().all(Option::is_none) {
+            return;
+        }
+        let Ok(Some(mut row)) = inner.db.cassis_txes().get(CassisTxHash(payment_hash)) else {
+            return;
+        };
+        for (hop, name) in row.route.iter_mut().zip(names) {
+            hop.name = name;
+        }
+        let _ = inner.save_payment(&row);
+    });
 }
 
 fn hash_bytes(hex: &str) -> Option<[u8; 32]> {
@@ -151,27 +276,100 @@ impl Engine {
             description: invoice.body.description.clone(),
             expires_at: invoice.body.expires_at,
             direct: networks.contains(&self.chain().id.0),
-            networks,
             balance_sat,
             enough: balance_sat >= amount_sat + fee_room(amount_sat),
             invoice,
         })
     }
 
-    /// Pay an offer, noting `notes` in the history.
+    /// Up to `n` routes to pay `offer` over, cheapest first, around the hops earlier attempts to
+    /// pay it failed at.
+    pub async fn routes(&self, offer: &PaymentOffer, n: usize) -> Result<Vec<RouteOption>, String> {
+        let (engine, offer) = (self.clone(), offer.clone());
+        self.run(async move {
+            let inner = &engine.0;
+            let all = inner.db.cassis_txes().all().map_err(|e| e.to_string())?;
+            let hash = offer.payment_hash();
+            let failed_hops = all
+                .iter()
+                .find(|t| t.payment_hash.0 == hash)
+                .map(|t| t.failed_hops.clone())
+                .unwrap_or_default();
+            // The names routers published, as earlier payments learned them.
+            let names: HashMap<String, String> = all
+                .into_iter()
+                .flat_map(|t| t.route)
+                .filter_map(|hop| Some((hop.router_key()?.to_hex(), hop.name?)))
+                .collect();
+            let routes = inner
+                .node
+                .find_routes(
+                    &offer.invoice,
+                    &engine.chain().id,
+                    &engine.relays(),
+                    n,
+                    &hop_ids(&failed_hops),
+                    &HashSet::new(),
+                )
+                .await?;
+            Ok(routes
+                .into_iter()
+                .map(|route| RouteOption {
+                    hops: route
+                        .hops
+                        .iter()
+                        .map(|hop| RouteHop {
+                            name: names.get(&hop.node_pubkey.to_hex()).cloned(),
+                            ..route_hop(hop)
+                        })
+                        .collect(),
+                    fee_msat: route
+                        .cost_msat()
+                        .saturating_sub(offer.invoice.body.amount_msat),
+                    route,
+                })
+                .collect())
+        })
+        .await
+    }
+
+    /// Pay an offer over `route`, or the cheapest route there is, noting `notes` in the history.
     pub async fn pay(
         &self,
         offer: &PaymentOffer,
         notes: PaymentNotes,
+        route: Option<RouteOption>,
     ) -> Result<PaidInvoice, String> {
         let (engine, offer) = (self.clone(), offer.clone());
         self.run(async move {
             let network = engine.chain().id.clone();
-            let hash = offer.invoice.body.payment_hash.to_string();
+            let hash = offer.payment_hash();
+            let earlier = engine
+                .0
+                .db
+                .cassis_txes()
+                .get(CassisTxHash(hash.clone()))
+                .map_err(|e| e.to_string())?;
+            if earlier
+                .as_ref()
+                .is_some_and(|t| t.status == CassisStatus::Done)
+            {
+                return Err("This invoice is already paid.".into());
+            }
+            if engine.locked_for(&hash) {
+                return Err(
+                    "Coins were already locked to pay this invoice, so it cannot be paid again."
+                        .into(),
+                );
+            }
+            let failed_hops = earlier.map(|t| t.failed_hops).unwrap_or_default();
+            let skip_hops = hop_ids(&failed_hops);
             let mut row = CassisTx {
                 description: notes.memo.or_else(|| offer.description.clone()),
+                invoice: Some(StoredInvoice(offer.invoice.clone())),
                 peer: notes.peer,
                 cop_session: notes.cop_session.map(CopSessionId),
+                failed_hops,
                 ..CassisTx::pending(
                     hash.clone(),
                     CassisDirection::Sent,
@@ -179,28 +377,48 @@ impl Engine {
                     offer.expires_at,
                 )
             };
-            engine
-                .0
-                .db
-                .cassis_txes()
-                .upsert(&row)
-                .map_err(|e| e.to_string())?;
+            engine.0.save_payment(&row)?;
 
+            // The route picked on the payment screen, or else the cheapest one around the hops
+            // earlier attempts failed at.
+            let route = match route {
+                Some(option) => Ok(option.route),
+                None => engine
+                    .0
+                    .node
+                    .find_routes(
+                        &offer.invoice,
+                        &network,
+                        &engine.relays(),
+                        1,
+                        &skip_hops,
+                        &HashSet::new(),
+                    )
+                    .await
+                    .map(|mut routes| routes.remove(0)),
+            };
             // The HTLC is funded from the wallet's coins, see [`super::liquid`].
-            let outcome = match engine
-                .0
-                .node
-                .pay(&offer.invoice, &network, &engine.relays(), &HashSet::new())
-                .await
-            {
+            let outcome = match route {
+                Ok(route) => {
+                    engine
+                        .0
+                        .node
+                        .pay_with_route(&offer.invoice, &network, &route)
+                        .await
+                }
+                Err(error) => Err(error),
+            };
+            let outcome = match outcome {
                 // A payment that could not start has no route; otherwise the report says how far
                 // it got.
                 Ok(report) => {
                     row.route = report.route.iter().map(route_hop).collect();
+                    name_routers(engine.0.clone(), hash.clone(), report.route.clone());
                     report.outcome.map(|_| ()).map_err(|failure| {
                         if let Some(hop) = &failure.hop {
                             row.failed_hop = u32::try_from(hop.index).ok();
                             row.hop_error = Some(hop.error.to_string());
+                            row.failed_hops.extend(row.route.get(hop.index).cloned());
                         }
                         failure.message
                     })
@@ -208,6 +426,12 @@ impl Engine {
                 Err(error) => Err(error),
             };
             engine.changed();
+            // The routers' names may have come in meanwhile.
+            if let Ok(Some(now)) = engine.0.db.cassis_txes().get(CassisTxHash(hash.clone())) {
+                for (hop, known) in row.route.iter_mut().zip(now.route) {
+                    hop.name = hop.name.take().or(known.name);
+                }
+            }
             match outcome {
                 Ok(()) => {
                     row.status = CassisStatus::Done;
@@ -215,12 +439,7 @@ impl Engine {
                     // lockup and what the routers took.
                     let spent = engine.spent_on(&hash).await;
                     row.fee_sat = spent.saturating_sub(offer.amount_sat);
-                    engine
-                        .0
-                        .db
-                        .cassis_txes()
-                        .upsert(&row)
-                        .map_err(|e| e.to_string())?;
+                    engine.0.save_payment(&row)?;
                     Ok(PaidInvoice {
                         amount_sat: offer.amount_sat,
                         fee_sat: row.fee_sat,
@@ -229,17 +448,22 @@ impl Engine {
                 Err(error) => {
                     row.status = CassisStatus::Failed;
                     row.error = Some(error.clone());
-                    engine
-                        .0
-                        .db
-                        .cassis_txes()
-                        .upsert(&row)
-                        .map_err(|e| e.to_string())?;
+                    engine.0.save_payment(&row)?;
                     Err(error)
                 }
             }
         })
         .await
+    }
+
+    /// Whether coins were locked in an HTLC to pay `payment_hash`: the payee could still claim
+    /// them, so it is not paid again.
+    pub fn locked_for(&self, payment_hash: &str) -> bool {
+        self.0
+            .db
+            .htlc_txes()
+            .by_payment_hash(payment_hash.to_owned())
+            .is_ok_and(|rows| rows.iter().any(|r| r.step == HtlcStep::Lockup))
     }
 
     /// The sats the lockups of the payment `payment_hash` took out of the wallet, fees included.
@@ -261,35 +485,68 @@ impl Engine {
         spent
     }
 
-    /// Whether the wallet can take money on one of the `networks` a server offered to pay from.
-    pub fn can_receive_on(&self, networks: &[String]) -> bool {
-        networks.contains(&self.chain().id.0)
-    }
-
-    /// Make the invoice that answers an `invoicerequest` offering `amount_sat`. Returns it as the
-    /// JSON to send back.
+    /// Make the invoice that answers an `invoicerequest` offering `amount_sat` in the COP session
+    /// `cop_session`, and note it in the history as a payment to come. Returns it as the JSON to
+    /// send back, and its payment hash.
     pub async fn invoice_for_offer(
         &self,
         amount_sat: u64,
         memo: Option<String>,
         expires_in: Option<u64>,
         peer: Option<String>,
-    ) -> Result<Value, String> {
+        cop_session: Option<String>,
+    ) -> Result<(Value, String), String> {
         let invoice = self
-            .issue_invoice(amount_sat, memo, expires_in, peer)
+            .issue_invoice(amount_sat, memo.clone(), expires_in, peer.clone())
             .await?;
-        serde_json::to_value(&invoice).map_err(|e| e.to_string())
+        let payment_hash = invoice.body.payment_hash.to_string();
+        self.0.save_payment(&CassisTx {
+            description: memo,
+            invoice: Some(StoredInvoice(invoice.clone())),
+            peer,
+            cop_session: cop_session.map(CopSessionId),
+            ..CassisTx::pending(
+                payment_hash.clone(),
+                CassisDirection::Received,
+                amount_sat,
+                invoice.body.expires_at,
+            )
+        })?;
+        let invoice = serde_json::to_value(&invoice).map_err(|e| e.to_string())?;
+        Ok((invoice, payment_hash))
+    }
+
+    /// The payment for `payment_hash`, as the history has it.
+    pub fn payment(&self, payment_hash: &str) -> Option<CassisTx> {
+        self.0
+            .db
+            .cassis_txes()
+            .get(CassisTxHash(payment_hash.to_owned()))
+            .ok()?
     }
 
     /// Where the payment of the invoice for `payment_hash` is, once a payer has committed to it.
     pub fn payment_status(&self, payment_hash: &str) -> Option<CassisStatus> {
-        let row = self
-            .0
+        Some(self.payment(payment_hash)?.status)
+    }
+
+    /// The latest invoice the wallet sent in the COP session `cop_session` that is neither paid
+    /// nor expired yet.
+    pub fn awaited_in(&self, cop_session: &str) -> Option<CassisTx> {
+        let now = unix_now();
+        self.0
             .db
             .cassis_txes()
-            .get(CassisTxHash(payment_hash.to_owned()))
-            .ok()??;
-        Some(row.status)
+            .all()
+            .ok()?
+            .into_iter()
+            .filter(|t| {
+                t.direction == CassisDirection::Received
+                    && t.status == CassisStatus::Pending
+                    && t.expires_at > now
+                    && t.cop_session.as_ref().is_some_and(|s| s.0 == cop_session)
+            })
+            .max_by_key(|t| t.at)
     }
 
     /// Make an invoice for `amount_sat`, payable on Liquid. Nothing of it is kept: the metadata
@@ -359,7 +616,7 @@ impl Engine {
             } else {
                 continue;
             }
-            changed |= self.0.db.cassis_txes().upsert(&row).is_ok();
+            changed |= self.0.save_payment(&row).is_ok();
         }
         changed
     }

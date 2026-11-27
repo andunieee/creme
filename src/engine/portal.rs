@@ -387,12 +387,24 @@ impl PortalFlow {
             invoice.body.expires_at,
         );
         self.watcher = Some(tokio::spawn(async move {
-            while super::store::unix_now() < expires_at {
+            // The claim is written to the history, which tells of it; the timer only ends the
+            // wait when the invoice runs out.
+            let mut changes = engine.watch_payments();
+            let left = expires_at.saturating_sub(super::store::unix_now());
+            let deadline = tokio::time::Instant::now() + Duration::from_secs(left);
+            loop {
                 if engine.payment_status(&hash) == Some(CassisStatus::Done) {
                     let _ = paid.send(sats);
                     return;
                 }
-                tokio::time::sleep(Duration::from_secs(2)).await;
+                tokio::select! {
+                    changed = changes.changed() => {
+                        if changed.is_err() {
+                            return;
+                        }
+                    }
+                    _ = tokio::time::sleep_until(deadline) => return,
+                }
             }
         }));
         Ok(())

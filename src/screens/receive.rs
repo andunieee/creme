@@ -1,5 +1,3 @@
-use std::time::Duration;
-
 use freya::{icons::lucide, prelude::*};
 
 use crate::{
@@ -92,9 +90,10 @@ impl Component for CassisReceive {
                             busy.set(false);
                             // Each payer who opens the link gets an invoice of their own: the first
                             // one paid is what was received. A payment is recorded when the payer
-                            // commits to it, and done once the wallet has claimed it.
+                            // commits to it, and done once the wallet has claimed it, which
+                            // the history tells of.
+                            let mut changes = engine.watch_payments();
                             loop {
-                                async_io::Timer::after(Duration::from_secs(2)).await;
                                 if !matches!(*stage.read(), Stage::Waiting(..)) {
                                     return;
                                 }
@@ -106,6 +105,9 @@ impl Component for CassisReceive {
                                 if let Some(invoice) = paid {
                                     bump(refresh);
                                     stage.set(Stage::Done(invoice.amount_sat));
+                                    return;
+                                }
+                                if changes.changed().await.is_err() {
                                     return;
                                 }
                             }

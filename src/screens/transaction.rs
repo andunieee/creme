@@ -1,8 +1,11 @@
-use freya::{prelude::*, router::RouterContext};
+use freya::{icons::lucide, prelude::*, router::RouterContext};
 
 use crate::{
     app::Route,
-    engine::{TxDetail, TxStatus},
+    engine::{
+        TxDetail, TxStatus,
+        store::{CassisDirection, RouteHop},
+    },
     fmt,
     screens::LockedPills,
     state::{FlowRequest, PendingFlow, SelectedTx},
@@ -60,7 +63,7 @@ fn details(detail: &TxDetail, mut pending_flow: State<Option<FlowRequest>>) -> R
     let tx = &detail.view;
     let (glyph, tint) = tx_look(tx.kind, tx.status);
     let amount_color = match tx.status {
-        TxStatus::Failed => colors.text_secondary,
+        TxStatus::Failed | TxStatus::Pending => colors.text_secondary,
         _ if tx.kind.incoming() => POSITIVE,
         _ => colors.text_primary,
     };
@@ -72,6 +75,70 @@ fn details(detail: &TxDetail, mut pending_flow: State<Option<FlowRequest>>) -> R
             None => "Done".to_owned(),
         },
         TxStatus::Failed => "Failed".to_owned(),
+    };
+
+    let received = detail.direction == Some(CassisDirection::Received);
+    // What state the payment is in, large enough to see before the amount.
+    let hero = match (tx.status, detail.direction) {
+        (TxStatus::Failed, Some(_)) => {
+            let detail_text = if let Some(htlc) = detail.pending_htlcs.first() {
+                format!(
+                    "The payee did not claim it. The coins can be taken back {}.",
+                    fmt::relative(htlc.refundable_at)
+                )
+            } else if received {
+                "The invoice expired before it was paid.".to_owned()
+            } else if let Some(error) = detail.error.as_ref().filter(|e| e.as_str() != "expired") {
+                error.clone()
+            } else {
+                "The payment did not go through.".to_owned()
+            };
+            Some(status_hero(
+                lucide::circle_alert(),
+                NEGATIVE,
+                if received {
+                    "Payment not received"
+                } else {
+                    "Payment failed"
+                },
+                Some(detail_text),
+            ))
+        }
+        (TxStatus::Pending, Some(direction)) => {
+            let (title, detail_text) = match direction {
+                CassisDirection::Received => (
+                    "Waiting for the payment",
+                    match detail.expires_at {
+                        Some(at) => format!(
+                            "This invoice has not been paid yet. It expires {}.",
+                            fmt::relative(at)
+                        ),
+                        None => "This invoice has not been paid yet.".to_owned(),
+                    },
+                ),
+                CassisDirection::Sent if !detail.pending_htlcs.is_empty() => (
+                    "Waiting for the payee",
+                    "The coins are locked until the payee claims them.".to_owned(),
+                ),
+                CassisDirection::Sent => (
+                    "Waiting for the payee",
+                    "The payment is on its way.".to_owned(),
+                ),
+            };
+            Some(status_hero(
+                lucide::clock(),
+                PENDING,
+                title,
+                Some(detail_text),
+            ))
+        }
+        (TxStatus::Pending, None) => Some(status_hero(
+            lucide::clock(),
+            PENDING,
+            "Unconfirmed",
+            Some("Waiting for a confirmation on Liquid.".to_owned()),
+        )),
+        _ => None,
     };
 
     let mut rows = vec![
@@ -104,6 +171,7 @@ fn details(detail: &TxDetail, mut pending_flow: State<Option<FlowRequest>>) -> R
     rect()
         .width(Size::fill())
         .spacing(20.)
+        .maybe_child(hero)
         .child(
             rect()
                 .width(Size::fill())
@@ -140,7 +208,14 @@ fn details(detail: &TxDetail, mut pending_flow: State<Option<FlowRequest>>) -> R
                         .text(tx.description.clone()),
                 ),
         )
-        .maybe_child(detail.error.clone().map(|e| notice(e, NEGATIVE)))
+        // A failed payment says why above.
+        .maybe_child(
+            detail
+                .error
+                .clone()
+                .filter(|_| tx.status != TxStatus::Failed)
+                .map(|e| notice(e, NEGATIVE)),
+        )
         .child(card(rows))
         .maybe_child((!detail.chain.is_empty()).then(|| {
             rect()
@@ -194,24 +269,11 @@ fn details(detail: &TxDetail, mut pending_flow: State<Option<FlowRequest>>) -> R
                 .width(Size::fill())
                 .spacing(10.)
                 .child(heading("Route"))
-                .child(card(
-                    detail
-                        .route
-                        .iter()
-                        .enumerate()
-                        .map(|(i, hop)| {
-                            let failed = detail.failed_hop == u32::try_from(i).ok();
-                            kv_row(
-                                format!("{}. {} → {}", i + 1, hop.from, hop.to),
-                                if failed {
-                                    format!("failed · {}", fmt::short(&hop.node))
-                                } else {
-                                    fmt::short(&hop.node)
-                                },
-                            )
-                        })
-                        .collect(),
-                ))
+                .child(card(route_rows(
+                    &detail.route,
+                    &detail.hop_fees_msat,
+                    detail.failed_hop,
+                )))
         }))
         .maybe_child(detail.cop_session.clone().map(|session| {
             let uri = freya_cop::CopUri::parse(&session.uri).ok();
@@ -243,4 +305,53 @@ fn details(detail: &TxDetail, mut pending_flow: State<Option<FlowRequest>>) -> R
                         })
                 }))
         }))
+}
+
+/// The hops a sent payment was routed over, what each charged, and the one it failed at.
+pub fn route_rows(route: &[RouteHop], fees_msat: &[u64], failed_hop: Option<u32>) -> Vec<Rect> {
+    let colors = palette();
+    route
+        .iter()
+        .zip(fees_msat)
+        .enumerate()
+        .map(|(i, (hop, fee_msat))| {
+            let (outcome, color) = if failed_hop == u32::try_from(i).ok() {
+                ("Failed".to_owned(), NEGATIVE)
+            } else {
+                (fmt::msat(*fee_msat), colors.text_primary)
+            };
+            rect()
+                .width(Size::fill())
+                .padding((10., 0.))
+                .spacing(2.)
+                .child(
+                    rect()
+                        .horizontal()
+                        .width(Size::fill())
+                        .content(Content::flex())
+                        .spacing(12.)
+                        .cross_align(Alignment::center())
+                        .child(
+                            label()
+                                .width(Size::flex(1.))
+                                .max_lines(1)
+                                .text_overflow(TextOverflow::Ellipsis)
+                                .text(hop.router_name()),
+                        )
+                        .child(label().max_lines(1).color(color).text(outcome)),
+                )
+                .child(
+                    label()
+                        .font_size(12.)
+                        .color(colors.text_secondary)
+                        .max_lines(1)
+                        .text_overflow(TextOverflow::Ellipsis)
+                        .text(format!(
+                            "{} → {}",
+                            fmt::network_name(&hop.from),
+                            fmt::network_name(&hop.to)
+                        )),
+                )
+        })
+        .collect()
 }

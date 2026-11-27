@@ -172,7 +172,7 @@ impl Releaser {
         if commit.network != inner.wallet.chain.id {
             return;
         }
-        let _ = inner.db.cassis_txes().upsert(&CassisTx {
+        let _ = inner.save_payment(&CassisTx {
             description: terms.memo.clone(),
             peer: terms.peer.clone(),
             ..CassisTx::pending(

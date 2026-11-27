@@ -200,6 +200,14 @@ impl Component for Shell {
         let insets = crate::insets::use_insets();
         let mut width = use_state(|| 0f32);
         let wide = width() >= SIDEBAR_FROM;
+        let order = use_open_order_provider();
+        // The order flow stays open while its page or one of its payments shows.
+        use_side_effect(move || {
+            let route = RouterContext::get().current::<Route>();
+            if !matches!(route, Route::Order | Route::Transaction) {
+                order.close();
+            }
+        });
 
         // On wide windows the screens keep a readable width, centered.
         let outlet = rect()

@@ -316,6 +316,39 @@ pub fn loading() -> Rect {
         .child(label().color(palette().text_secondary).text("Loading…"))
 }
 
+/// A large, tinted mark at the top of a payment screen: its icon, the state the payment is in,
+/// and a line of detail. Pending payments pass [`PENDING`], failed ones [`NEGATIVE`].
+pub fn status_hero(
+    bytes: Bytes,
+    color: Color,
+    title: impl Into<String>,
+    detail: Option<String>,
+) -> Rect {
+    rect()
+        .width(Size::fill())
+        .center()
+        .spacing(8.)
+        .padding((20., 16.))
+        .corner_radius(20.)
+        .background(color.with_a(24))
+        .child(icon_badge(bytes, 72., color, color.with_a(40)))
+        .child(
+            label()
+                .font_size(22.)
+                .font_weight(FontWeight::BOLD)
+                .color(color)
+                .text(title.into()),
+        )
+        .maybe_child(detail.map(|detail| {
+            paragraph()
+                .width(Size::fill())
+                .text_align(TextAlign::Center)
+                .font_size(13.)
+                .color(palette().text_secondary)
+                .span(detail)
+        }))
+}
+
 pub fn notice(text: impl Into<String>, color: Color) -> Rect {
     rect()
         .horizontal()
@@ -726,7 +759,7 @@ impl Component for TxRow {
         let tx = &self.tx;
         let (glyph, tint) = tx_look(tx.kind, tx.status);
         let amount_color = match tx.status {
-            TxStatus::Failed => colors.text_secondary,
+            TxStatus::Failed | TxStatus::Pending => colors.text_secondary,
             _ if tx.kind.incoming() => POSITIVE,
             _ => colors.text_primary,
         };

@@ -16,6 +16,35 @@ pub fn sats(n: u64) -> String {
     format!("{} sat", group_thousands(n))
 }
 
+/// Like [`sats`], down to the msat when there is a fraction of a sat: `1,234.5 sat`.
+pub fn msat(msat: u64) -> String {
+    let (sat, rest) = (msat / 1000, msat % 1000);
+    if rest == 0 {
+        return sats(sat);
+    }
+    let fraction = format!("{rest:03}");
+    format!(
+        "{}.{} sat",
+        group_thousands(sat),
+        fraction.trim_end_matches('0')
+    )
+}
+
+/// A Cassis network as people know it: `cashu::mint.example.com` is "Cashu (mint.example.com)".
+pub fn network_name(id: &str) -> String {
+    let (kind, param) = id.split_once("::").unwrap_or((id, ""));
+    let mut chars = kind.chars();
+    let kind: String = chars
+        .next()
+        .map(|first| first.to_uppercase().chain(chars).collect())
+        .unwrap_or_default();
+    if param.is_empty() {
+        kind
+    } else {
+        format!("{kind} ({param})")
+    }
+}
+
 pub fn signed_sats(n: u64, incoming: bool) -> String {
     format!("{}{}", if incoming { "+" } else { "-" }, sats(n))
 }
@@ -110,6 +139,23 @@ pub fn short(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn formats_msat() {
+        assert_eq!(msat(12_000), "12 sat");
+        assert_eq!(msat(1_234_500), "1,234.5 sat");
+        assert_eq!(msat(1), "0.001 sat");
+    }
+
+    #[test]
+    fn names_networks() {
+        assert_eq!(network_name("liquid"), "Liquid");
+        assert_eq!(network_name("arkade::mutinynet"), "Arkade (mutinynet)");
+        assert_eq!(
+            network_name("cashu::mint.example.com"),
+            "Cashu (mint.example.com)"
+        );
+    }
 
     #[test]
     fn formats() {

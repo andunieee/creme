@@ -11,7 +11,7 @@ use super::{
     coins::LockedHtlcView,
     store::{
         CassisDirection, CassisStatus, CassisTx, CassisTxHash, CopSession, HtlcStep, RouteHop,
-        unix_now,
+        hop_fees_msat, unix_now,
     },
 };
 
@@ -81,6 +81,8 @@ pub struct ChainStep {
 #[derive(Clone, Debug, PartialEq)]
 pub struct TxDetail {
     pub view: TxView,
+    /// Which way a Cassis payment went.
+    pub direction: Option<CassisDirection>,
     /// The chain transaction, for one.
     pub txid: Option<String>,
     /// The block it was confirmed in.
@@ -92,8 +94,9 @@ pub struct TxDetail {
     /// The merchant or server of a Cassis payment, as it called itself.
     pub peer: Option<String>,
     pub error: Option<String>,
-    /// The hops a Cassis payment was sent over, and the one it failed at.
+    /// The hops a Cassis payment was sent over, what each charged, and the one it failed at.
     pub route: Vec<RouteHop>,
+    pub hop_fees_msat: Vec<u64>,
     pub failed_hop: Option<u32>,
     /// When an invoice stops being payable, for Cassis payments.
     pub expires_at: Option<u64>,
@@ -110,11 +113,24 @@ fn cassis_view(t: &CassisTx) -> TxView {
         CassisDirection::Sent => TxKind::CassisSent,
         CassisDirection::Received => TxKind::CassisReceived,
     };
-    let description = match (&t.description, &t.peer) {
-        (Some(d), Some(p)) if !d.is_empty() => format!("{p}: {d}"),
-        (Some(d), None) if !d.is_empty() => d.clone(),
-        (_, Some(p)) => p.clone(),
-        _ => "Cassis payment".to_owned(),
+    // The invoice names what the history does not: its description, and the payee a payment
+    // went to.
+    let invoice = t.invoice.as_ref().map(|i| &i.0);
+    let what = t
+        .description
+        .clone()
+        .or_else(|| invoice.and_then(|i| i.body.description.clone()))
+        .filter(|d| !d.is_empty());
+    let who = t.peer.clone().or_else(|| {
+        invoice
+            .filter(|_| t.direction == CassisDirection::Sent)
+            .map(|i| crate::fmt::short(&i.receiver.payee().to_string()))
+    });
+    let description = match (what, who) {
+        (Some(d), Some(p)) => format!("{p}: {d}"),
+        (Some(d), None) => d,
+        (None, Some(p)) => p,
+        (None, None) => "Cassis payment".to_owned(),
     };
     TxView {
         id: t.payment_hash.0.clone(),
@@ -248,9 +264,11 @@ impl Engine {
                         .flatten(),
                     explorer: Some(engine.explorer(txid)),
                     view,
+                    direction: None,
                     peer: None,
                     error: None,
                     route: Vec::new(),
+                    hop_fees_msat: Vec::new(),
                     failed_hop: None,
                     expires_at: None,
                     cop_session: None,
@@ -297,12 +315,19 @@ impl Engine {
                 });
             }
             Ok(TxDetail {
+                direction: Some(t.direction),
                 view: cassis_view(&t),
                 txid: None,
                 height: None,
                 address: None,
                 explorer: None,
                 peer: t.peer,
+                hop_fees_msat: hop_fees_msat(
+                    &t.route,
+                    t.invoice
+                        .as_ref()
+                        .map_or(t.amount_sat * 1000, |i| i.0.body.amount_msat),
+                ),
                 error: t.error.or(t.hop_error),
                 route: t.route,
                 failed_hop: t.failed_hop,
