@@ -51,6 +51,9 @@ impl TxKind {
 pub enum TxStatus {
     /// Unconfirmed, or a Cassis payment under way.
     Pending,
+    /// A Cassis payment that reported an error after locking its coins: the payee can still
+    /// claim them until they are refunded.
+    LikelyFailed,
     Done,
     Failed,
 }
@@ -146,6 +149,7 @@ fn cassis_view(t: &CassisTx, payer_note: Option<String>, icon: Option<Vec<u8>>) 
         payer_note,
         at: t.at,
         status: match t.status {
+            CassisStatus::Pending if t.error.is_some() => TxStatus::LikelyFailed,
             CassisStatus::Pending => TxStatus::Pending,
             CassisStatus::Done => TxStatus::Done,
             CassisStatus::Failed => TxStatus::Failed,

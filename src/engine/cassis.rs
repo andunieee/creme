@@ -442,7 +442,11 @@ impl Engine {
                     })
                 }
                 Err(error) => {
-                    row.status = CassisStatus::Failed;
+                    // Once coins are locked the payee can still claim them whatever the report
+                    // says, so the payment stays pending until it is claimed or refunded.
+                    if !engine.locked_for(&hash) {
+                        row.status = CassisStatus::Failed;
+                    }
                     row.error = Some(error.clone());
                     engine.0.save_payment(&row)?;
                     Err(error)
@@ -460,6 +464,15 @@ impl Engine {
             .htlc_txes()
             .by_payment_hash(payment_hash.to_owned())
             .is_ok_and(|rows| rows.iter().any(|r| r.step == HtlcStep::Lockup))
+    }
+
+    /// Whether an HTLC locked to pay `payment_hash` was taken back.
+    fn refunded(&self, payment_hash: &str) -> bool {
+        self.0
+            .db
+            .htlc_txes()
+            .by_payment_hash(payment_hash.to_owned())
+            .is_ok_and(|rows| rows.iter().any(|r| r.step == HtlcStep::Refund))
     }
 
     /// The sats the lockups of the payment `payment_hash` took out of the wallet, fees included.
@@ -592,10 +605,7 @@ impl Engine {
             return false;
         };
         let mut changed = false;
-        for mut row in rows
-            .into_iter()
-            .filter(|r| r.status == CassisStatus::Pending)
-        {
+        for mut row in rows.into_iter().filter(|r| r.status != CassisStatus::Done) {
             let done = hash_bytes(&row.payment_hash.0).is_some_and(|hash| {
                 self.0
                     .node
@@ -606,8 +616,19 @@ impl Engine {
                     .flatten()
                     .is_some()
             });
+            // A payment marked failed may still have been claimed: the node has the last word.
             if done {
                 row.status = CassisStatus::Done;
+                row.error = None;
+            } else if row.status != CassisStatus::Pending {
+                continue;
+            } else if row.direction == CassisDirection::Sent && self.locked_for(&row.payment_hash.0)
+            {
+                // Locked coins can be claimed until they are refunded, invoice expired or not.
+                if !self.refunded(&row.payment_hash.0) {
+                    continue;
+                }
+                row.status = CassisStatus::Failed;
             } else if row.expires_at + 3600 < now {
                 row.status = CassisStatus::Failed;
                 row.error = Some("expired".into());

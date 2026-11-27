@@ -63,13 +63,14 @@ fn details(detail: &TxDetail, mut pending_flow: State<Option<FlowRequest>>) -> R
     let tx = &detail.view;
     let (glyph, tint) = tx_look(tx.kind, tx.status);
     let amount_color = match tx.status {
-        TxStatus::Failed | TxStatus::Pending => colors.text_secondary,
+        TxStatus::Failed | TxStatus::Pending | TxStatus::LikelyFailed => colors.text_secondary,
         _ if tx.kind.incoming() => POSITIVE,
         _ => colors.text_primary,
     };
     let status = match tx.status {
         TxStatus::Pending if tx.kind.cassis() => "Pending".to_owned(),
         TxStatus::Pending => "Unconfirmed".to_owned(),
+        TxStatus::LikelyFailed => "Pending, likely failed".to_owned(),
         TxStatus::Done => match detail.height {
             Some(height) => format!("Confirmed in block {}", fmt::group_thousands(height.into())),
             None => "Done".to_owned(),
@@ -103,6 +104,24 @@ fn details(detail: &TxDetail, mut pending_flow: State<Option<FlowRequest>>) -> R
                 } else {
                     "Payment failed"
                 },
+                detail_text,
+            ))
+        }
+        (TxStatus::LikelyFailed, _) => {
+            let refund = detail.pending_htlcs.first().map(|htlc| {
+                format!(
+                    "Coins locked in HTLC: the payee can still claim them, or they are refundable {}.",
+                    fmt::relative(htlc.refundable_at)
+                )
+            });
+            let detail_text = match (detail.error.clone(), refund) {
+                (Some(error), Some(refund)) => Some(format!("{error}\n{refund}")),
+                (error, refund) => error.or(refund),
+            };
+            Some(status_hero(
+                lucide::circle_alert(),
+                PENDING,
+                "Payment likely failed",
                 detail_text,
             ))
         }
@@ -208,7 +227,7 @@ fn details(detail: &TxDetail, mut pending_flow: State<Option<FlowRequest>>) -> R
             detail
                 .error
                 .clone()
-                .filter(|_| tx.status != TxStatus::Failed)
+                .filter(|_| !matches!(tx.status, TxStatus::Failed | TxStatus::LikelyFailed))
                 .map(|e| notice(e, NEGATIVE)),
         )
         .child(card(rows))
