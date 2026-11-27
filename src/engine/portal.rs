@@ -13,7 +13,10 @@
 //! - `description` (optional): the invoice's description;
 //! - `identity=1` (optional): the portal shows the payer the name and picture of the settings;
 //! - `note=1` (optional): the page lets the payer leave a note, which comes back with the payment
-//!   (see [`super::store::PaymentExtra`]) and is not the invoice's description.
+//!   (see [`super::store::PaymentExtra`]) and is not the invoice's description;
+//! - `reuse=1` (optional): the link may start any number of flows. Without it the portal tells the
+//!   payer's wallet the link is single use (the `mode` of its metadata), so scanning it again goes
+//!   back to the same flow instead of starting another.
 //!
 //! A payer can change the parameters of a link, but all that gets them is an invoice for what they
 //! asked for: what was received is what the invoices say, never what the link said.
@@ -108,6 +111,8 @@ pub struct LinkTerms {
     pub identity: bool,
     /// Let the payer leave a note.
     pub note: bool,
+    /// Let the link start any number of flows, instead of one.
+    pub reuse: bool,
 }
 
 impl LinkTerms {
@@ -131,6 +136,9 @@ impl LinkTerms {
         }
         if self.note {
             params.insert("note".into(), "1".into());
+        }
+        if self.reuse {
+            params.insert("reuse".into(), "1".into());
         }
         params
     }
@@ -164,6 +172,8 @@ struct Ask {
     /// Who the payer is paying, when the link shows it.
     identity: Option<Identity>,
     note: bool,
+    /// The link may start any number of flows.
+    reuse: bool,
 }
 
 /// What a link asks for, read from its parameters; `identity` is what the settings have.
@@ -206,6 +216,7 @@ fn read_ask(
         description: params.get("description").filter(|d| !d.is_empty()).cloned(),
         identity: flag("identity").then(identity).filter(|i| !i.is_empty()),
         note: flag("note"),
+        reuse: flag("reuse"),
     })
 }
 
@@ -528,6 +539,10 @@ impl PortalFlow {
 
         let ask = read_ask(&hello.params, || self.engine.identity());
         let mut metadata = Metadata::new();
+        // Even a link that cannot be paid is single use unless it says otherwise.
+        if !ask.as_ref().is_ok_and(|ask| ask.reuse) {
+            metadata = metadata.extra("mode", "single_use");
+        }
         if let Ok(ask) = &ask {
             if let Some(identity) = &ask.identity {
                 if let Some(name) = &identity.name {
@@ -882,6 +897,13 @@ mod tests {
         assert!(read_ask(&params(&[("amount", "1"), ("currency", "XYZ")]), named).is_err());
         assert!(read_ask(&params(&[("amount", "-1"), ("currency", "USD")]), named).is_err());
         assert!(read_ask(&params(&[("note", "1")]), named).unwrap().note);
+        assert!(!read_ask(&params(&[]), named).unwrap().reuse);
+        assert!(
+            !read_ask(&params(&[("reuse", "true")]), named)
+                .unwrap()
+                .reuse
+        );
+        assert!(read_ask(&params(&[("reuse", "1")]), named).unwrap().reuse);
 
         let typed_in = read_ask(&params(&[("currency", "usd")]), named).unwrap();
         assert_eq!(typed_in.amount, None);
@@ -913,11 +935,13 @@ mod tests {
         let open = LinkTerms {
             note: true,
             identity: true,
+            reuse: true,
             ..LinkTerms::default()
         }
         .params();
         assert_eq!(open.get("note").map(String::as_str), Some("1"));
         assert_eq!(open.get("identity").map(String::as_str), Some("1"));
+        assert!(read_ask(&open, named).unwrap().reuse);
         assert!(LinkTerms::default().params().is_empty());
 
         let typed_in = LinkTerms {

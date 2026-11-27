@@ -77,6 +77,9 @@ impl Component for CassisReceive {
         let mut with_identity = use_state(|| false);
         // Whether the page lets the payer leave a note.
         let mut with_note = use_state(|| false);
+        // Whether the link may start any number of flows. Unset until switched: it then follows
+        // what the link asks for.
+        let mut reuse = use_state(|| None::<bool>);
         let identity = use_state({
             let engine = engine.clone();
             move || engine.identity()
@@ -86,6 +89,8 @@ impl Component for CassisReceive {
             move || engine.currency()
         });
         let has_identity = !identity.read().is_empty();
+        // A link that shows who is paid and lets the payer choose suits being printed and shared.
+        let reusable = reuse().unwrap_or(payer_chooses() && has_identity);
         let mut stage = use_state(|| Stage::Asking);
         let mut busy = use_state(|| false);
 
@@ -129,6 +134,7 @@ impl Component for CassisReceive {
                     description: (!description.is_empty()).then_some(description),
                     identity: payer_chooses() && has_identity && with_identity(),
                     note: payer_chooses() && with_note(),
+                    reuse: reusable,
                 };
                 busy.set(true);
                 let engine = engine.clone();
@@ -218,15 +224,14 @@ impl Component for CassisReceive {
                             .width(Size::fill())
                             .placeholder("What it is for (optional)"),
                     )
-                    .maybe(payer_chooses(), |el| {
+                    .child({
                         let identity = identity.read().clone();
-                        el.child(
-                            rect()
-                                .width(Size::fill())
-                                .background(colors.surface_secondary)
-                                .corner_radius(16.)
-                                .padding((4., 14.))
-                                .child(option_row(
+                        rect()
+                            .width(Size::fill())
+                            .background(colors.surface_secondary)
+                            .corner_radius(16.)
+                            .padding((4., 14.))
+                            .maybe_child(payer_chooses().then(|| option_row(
                                     "Include identity",
                                     if has_identity {
                                         "Show the payer your name and picture"
@@ -239,20 +244,32 @@ impl Component for CassisReceive {
                                     ))
                                     .enabled(has_identity)
                                     .cursor(CursorIcon::Pointer),
-                                ))
-                                .maybe_child((has_identity && with_identity()).then(|| {
-                                    identity_sample(&identity.name, identity.picture_bytes())
+                                )))
+                            .maybe_child((payer_chooses() && has_identity && with_identity()).then(|| {
+                                identity_sample(&identity.name, identity.picture_bytes())
+                            }))
+                            .maybe_child(payer_chooses().then(divider))
+                            .maybe_child(payer_chooses().then(|| option_row(
+                                "Let the payer leave a note",
+                                "Kept with the payment, not in the invoice",
+                                Switch::new(WritableSetter::new(with_note(), move |on| {
+                                    with_note.set(on)
                                 }))
-                                .child(divider())
-                                .child(option_row(
-                                    "Let the payer leave a note",
-                                    "Kept with the payment, not in the invoice",
-                                    Switch::new(WritableSetter::new(with_note(), move |on| {
-                                        with_note.set(on)
-                                    }))
-                                    .cursor(CursorIcon::Pointer),
-                                )),
-                        )
+                                .cursor(CursorIcon::Pointer),
+                            )))
+                            .maybe_child(payer_chooses().then(divider))
+                            .child(option_row(
+                                "Allow reuse",
+                                if reusable {
+                                    "Each scan starts a new payment"
+                                } else {
+                                    "Scanning it again goes back to the same payment"
+                                },
+                                Switch::new(WritableSetter::new(reusable, move |on| {
+                                    reuse.set(Some(on))
+                                }))
+                                .cursor(CursorIcon::Pointer),
+                            ))
                     })
                     .child(
                         wide_button(if busy() {
