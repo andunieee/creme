@@ -22,20 +22,35 @@ impl Component for WalletScreen {
         let refresh = use_refresh();
         let mut syncing = use_state(|| false);
 
+        // The last coins loaded, kept while they load again so what shows them stays mounted.
+        let mut last_held = use_state(|| None);
         let coins = use_future({
             let engine = engine.clone();
             move || {
                 let _ = refresh();
                 let engine = engine.clone();
-                async move { engine.coins().await }
+                async move {
+                    let held = engine.coins().await;
+                    if let Ok(held) = &held {
+                        last_held.set(Some(held.clone()));
+                    }
+                    held
+                }
             }
         });
+        let mut last_recent = use_state(|| None);
         let recent = use_future({
             let engine = engine.clone();
             move || {
                 let _ = refresh();
                 let engine = engine.clone();
-                async move { engine.transactions().await }
+                async move {
+                    let list = engine.transactions().await;
+                    if let Ok(list) = &list {
+                        last_recent.set(Some(list.clone()));
+                    }
+                    list
+                }
             }
         });
 
@@ -55,10 +70,7 @@ impl Component for WalletScreen {
             }
         };
 
-        let held = match &*coins.state().read() {
-            FutureState::Fulfilled(Ok(held)) => Some(held.clone()),
-            _ => None,
-        };
+        let held = last_held.read().clone();
         let error = match &*coins.state().read() {
             FutureState::Fulfilled(Err(e)) => Some(e.clone()),
             _ => engine.sync_error(),
@@ -160,21 +172,21 @@ impl Component for WalletScreen {
                                             .on_press(|_| go(Route::Transactions)),
                                     ),
                             )
-                            .child(match &*recent.state().read() {
-                                FutureState::Fulfilled(Ok(list)) if list.is_empty() => {
+                            .child(match (&*recent.state().read(), &*last_recent.read()) {
+                                (FutureState::Fulfilled(Err(e)), _) => {
+                                    notice(e.clone(), NEGATIVE).into_element()
+                                }
+                                (_, Some(list)) if list.is_empty() => {
                                     empty_state("Nothing yet. Receive some L-BTC to start.")
                                         .into_element()
                                 }
-                                FutureState::Fulfilled(Ok(list)) => rect()
+                                (_, Some(list)) => rect()
                                     .width(Size::fill())
                                     .padding((2., 16.))
                                     .corner_radius(20.)
                                     .background(colors.surface_secondary)
                                     .child(tx_list(&list[..list.len().min(RECENT)]))
                                     .into_element(),
-                                FutureState::Fulfilled(Err(e)) => {
-                                    notice(e.clone(), NEGATIVE).into_element()
-                                }
                                 _ => loading().into_element(),
                             }),
                     ),
