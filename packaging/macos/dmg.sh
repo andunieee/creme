@@ -55,9 +55,21 @@ cat > "$app/Contents/Info.plist" <<PLIST
 </plist>
 PLIST
 
-dir=$(mktemp -d)
-cp -a "$app" "$dir/"
-ln -s /Applications "$dir/Applications"
+# hdiutil's -srcfolder auto-sizing intermittently under-sizes the temporary image on CI and fails
+# with "No space left on device", so make an explicitly sized read-write image, fill it, and
+# compress that.
+staging=$(mktemp -d)
+mkdir -p "$staging/mnt"
+cleanup() {
+    hdiutil detach "$staging/mnt" -quiet 2>/dev/null || true
+    rm -rf "$staging"
+}
+trap cleanup EXIT
+hdiutil create -quiet -size 512m -fs HFS+ -volname "$display" "$staging/creme.dmg"
+hdiutil attach -quiet -nobrowse -readwrite -mountpoint "$staging/mnt" "$staging/creme.dmg"
+cp -a "$app" "$staging/mnt/"
+ln -s /Applications "$staging/mnt/Applications"
+hdiutil detach -quiet "$staging/mnt"
 mkdir -p dist
 rm -f "dist/creme-$network-$version.dmg"
-hdiutil create -volname "$display" -srcfolder "$dir" -ov -format UDZO "dist/creme-$network-$version.dmg"
+hdiutil convert -quiet "$staging/creme.dmg" -format UDZO -o "dist/creme-$network-$version.dmg"
