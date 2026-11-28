@@ -375,9 +375,15 @@ impl Engine {
             };
             engine.0.save_payment(&row)?;
 
-            // The route picked on the payment screen, or else the cheapest one around the hops
-            // earlier attempts failed at.
-            let route = match route {
+            // The route picked on the payment screen, unless it crosses a hop an earlier attempt
+            // failed at, or else the cheapest one around those hops.
+            let route = match route.filter(|option| {
+                !option
+                    .route
+                    .hops
+                    .iter()
+                    .any(|hop| skip_hops.contains(&hop.id()))
+            }) {
                 Some(option) => Ok(option.route),
                 None => engine
                     .0

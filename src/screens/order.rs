@@ -540,7 +540,7 @@ impl Component for PayCard {
         let mut busy = use_state(|| false);
         let mut outcome = use_state(|| None::<Result<PaidInvoice, String>>);
         // The route to pay over, picked among the others.
-        let chosen = use_state(|| None::<RouteOption>);
+        let mut chosen = use_state(|| None::<RouteOption>);
         // A label of the payer's own for the payment, kept in the history.
         let note = use_state(String::new);
         let mut show_invoice = use_state(|| false);
@@ -611,6 +611,13 @@ impl Component for PayCard {
                     bump(refresh);
                     if let Some(mut busy) = busy.try_write() {
                         *busy = false;
+                    }
+                    // The routes to retry over are looked up again around the hop that failed,
+                    // so the one picked may not be among them.
+                    if paid.is_err()
+                        && let Some(mut chosen) = chosen.try_write()
+                    {
+                        *chosen = None;
                     }
                     if let Some(mut outcome) = outcome.try_write() {
                         *outcome = Some(paid);
