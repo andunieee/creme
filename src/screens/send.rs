@@ -146,6 +146,7 @@ impl Component for SendScreen {
                     amount,
                     presets: PRESETS,
                     all: Some(send_all),
+                    in_fiat: None,
                 })
                 .maybe_child(error.read().clone().map(|e| notice(e, NEGATIVE)))
                 .child(

@@ -272,6 +272,18 @@ pub fn amount(sats: u64, size: f32, color: Color) -> Rect {
 
 /// [`amount`] with the unit in a color of its own.
 pub fn amount_tinted(sats: u64, size: f32, color: Color, unit: Color) -> Rect {
+    with_unit(fmt::group_thousands(sats), "sat", size, color, unit, None)
+}
+
+/// A number with its unit after it, smaller. When `switch` is given, pressing the unit flips it.
+fn with_unit(
+    number: String,
+    unit: &str,
+    size: f32,
+    color: Color,
+    unit_color: Color,
+    switch: Option<State<bool>>,
+) -> Rect {
     rect()
         .horizontal()
         .spacing(size * 0.2)
@@ -281,15 +293,24 @@ pub fn amount_tinted(sats: u64, size: f32, color: Color, unit: Color) -> Rect {
                 .font_size(size)
                 .font_weight(FontWeight::EXTRA_BOLD)
                 .color(color)
-                .text(fmt::group_thousands(sats)),
+                .text(number),
         )
         .child(
-            label()
-                .font_size(size * 0.45)
-                .font_weight(FontWeight::BOLD)
-                .color(unit)
+            rect()
                 .margin((0., 0., size * 0.12, 0.))
-                .text("sat"),
+                .maybe(switch.is_some(), |el| el.cursor(CursorIcon::Pointer))
+                .on_press(move |_| {
+                    if let Some(mut switch) = switch {
+                        switch.toggle();
+                    }
+                })
+                .child(
+                    label()
+                        .font_size(size * 0.45)
+                        .font_weight(FontWeight::BOLD)
+                        .color(unit_color)
+                        .text(unit.to_owned()),
+                ),
         )
 }
 
@@ -687,6 +708,8 @@ pub struct AmountKeypad {
     /// When given, "Send all" is offered as one more suggested amount: it empties the wallet
     /// instead of naming a number, so the exact sats are only known once the fee is worked out.
     pub all: Option<State<bool>>,
+    /// When given, pressing the unit switches to typing the amount in fiat.
+    pub in_fiat: Option<State<bool>>,
 }
 
 impl Component for AmountKeypad {
@@ -739,14 +762,18 @@ impl Component for AmountKeypad {
                             .text("Send all")
                             .into_element()
                     } else {
-                        self::amount(
-                            value,
+                        let color = if value == 0 {
+                            colors.text_placeholder
+                        } else {
+                            colors.text_primary
+                        };
+                        with_unit(
+                            fmt::group_thousands(value),
+                            "sat",
                             44.,
-                            if value == 0 {
-                                colors.text_placeholder
-                            } else {
-                                colors.text_primary
-                            },
+                            color,
+                            color.with_a(170),
+                            self.in_fiat,
                         )
                         .into_element()
                     }))
@@ -826,6 +853,8 @@ pub struct FiatKeypad {
     pub amount: State<String>,
     pub currency: Currency,
     pub presets: &'static [u64],
+    /// When given, the currency code follows the amount, and pressing it switches to sats.
+    pub in_fiat: Option<State<bool>>,
 }
 
 impl Component for FiatKeypad {
@@ -871,20 +900,30 @@ impl Component for FiatKeypad {
                     .padding((8., 0.))
                     .center()
                     .spacing(12.)
-                    .child(typed_amount(
-                        nudge,
-                        refuse,
-                        label()
-                            .font_size(44.)
-                            .font_weight(FontWeight::EXTRA_BOLD)
-                            .color(if text.is_empty() {
-                                colors.text_placeholder
-                            } else {
-                                colors.text_primary
-                            })
-                            .text(fmt::fiat(shown, currency))
+                    .child(typed_amount(nudge, refuse, {
+                        let color = if text.is_empty() {
+                            colors.text_placeholder
+                        } else {
+                            colors.text_primary
+                        };
+                        match self.in_fiat {
+                            Some(switch) => with_unit(
+                                fmt::fiat(shown, currency),
+                                currency.code(),
+                                44.,
+                                color,
+                                color.with_a(170),
+                                Some(switch),
+                            )
                             .into_element(),
-                    ))
+                            None => label()
+                                .font_size(44.)
+                                .font_weight(FontWeight::EXTRA_BOLD)
+                                .color(color)
+                                .text(fmt::fiat(shown, currency))
+                                .into_element(),
+                        }
+                    }))
                     .child(
                         rect()
                             .horizontal()

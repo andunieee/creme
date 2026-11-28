@@ -202,15 +202,19 @@ impl Component for CassisReceive {
                         payer_chooses,
                         &[(false, "Set the amount"), (true, "Payer chooses")],
                     ))
-                    .child(segmented(
-                        in_fiat,
-                        &[(false, "sat"), (true, currency().code())],
-                    ))
+                    // With an amount set, its unit switches between sats and fiat instead.
+                    .maybe(payer_chooses(), |el| {
+                        el.child(segmented(
+                            in_fiat,
+                            &[(false, "sat"), (true, currency().code())],
+                        ))
+                    })
                     .maybe(!payer_chooses() && !in_fiat(), |el| {
                         el.child(AmountKeypad {
                             amount,
                             presets: PRESETS,
                             all: None,
+                            in_fiat: Some(in_fiat),
                         })
                     })
                     .maybe(!payer_chooses() && in_fiat(), |el| {
@@ -218,6 +222,7 @@ impl Component for CassisReceive {
                             amount: fiat_text,
                             currency: currency(),
                             presets: FIAT_PRESETS,
+                            in_fiat: Some(in_fiat),
                         })
                         .maybe_child(fiat_hint.map(|(text, color)| {
                             paragraph()
