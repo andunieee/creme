@@ -209,6 +209,9 @@ impl Component for BalanceCard {
             format!("{count} coin{}", if count == 1 { "" } else { "s" })
         };
         let on_sync = self.on_sync.clone();
+        // Before the first load, or the first sync, the wallet knows of no coins: zero would be
+        // a guess.
+        let known = self.coins.as_ref().is_some_and(|c| c.synced);
 
         // A new balance counts to itself from the one before, unless it is the first one loaded.
         let still = use_still();
@@ -280,19 +283,30 @@ impl Component for BalanceCard {
                             .child(label().font_size(12.).color(white).text(status)),
                     ),
             )
-            .child(amount_tinted(shown, 42., white, unit))
+            .child(if known {
+                amount_tinted(shown, 42., white, unit)
+            } else {
+                rect().child(
+                    label()
+                        .font_size(42.)
+                        .font_weight(FontWeight::EXTRA_BOLD)
+                        .color(white)
+                        .text("Loading…"),
+                )
+            })
             .child(
                 rect()
                     .horizontal()
                     .spacing(8.)
                     .cross_align(Alignment::center())
-                    .child(icon(lucide::droplet(), 14., ACCENT_LIGHT))
-                    .child(
-                        label()
-                            .font_size(13.)
-                            .color(soft)
-                            .text(format!("{:.8} L-BTC", shown as f64 / 1e8)),
-                    )
+                    .maybe(known, |el| {
+                        el.child(icon(lucide::droplet(), 14., ACCENT_LIGHT)).child(
+                            label()
+                                .font_size(13.)
+                                .color(soft)
+                                .text(format!("{:.8} L-BTC", shown as f64 / 1e8)),
+                        )
+                    })
                     .maybe(locked > 0, |el| {
                         el.child(icon(lucide::lock(), 14., ACCENT_LIGHT)).child(
                             label()

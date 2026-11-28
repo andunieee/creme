@@ -75,6 +75,12 @@ pub fn network_name(id: &str) -> String {
         .next()
         .map(|first| first.to_uppercase().chain(chars).collect())
         .unwrap_or_default();
+    // Fedimint networks are named by a long federation id or invite.
+    let param = if kind == "Fedimint" {
+        shorten(param, 6, 6)
+    } else {
+        param.to_owned()
+    };
     if param.is_empty() {
         kind
     } else {
@@ -158,19 +164,18 @@ fn relative_to(unix: u64, now: u64) -> String {
 
 /// `5f1c9d0a…2e1f0a9b`.
 pub fn short(text: &str) -> String {
-    if text.chars().count() <= 20 {
+    shorten(text, 10, 8)
+}
+
+/// `text` cut to its first `head` and last `tail` characters, when that makes it shorter.
+fn shorten(text: &str, head: usize, tail: usize) -> String {
+    let count = text.chars().count();
+    if count <= head + tail + 2 {
         return text.to_owned();
     }
-    let head: String = text.chars().take(10).collect();
-    let tail: String = text
-        .chars()
-        .rev()
-        .take(8)
-        .collect::<Vec<_>>()
-        .into_iter()
-        .rev()
-        .collect();
-    format!("{head}…{tail}")
+    let start: String = text.chars().take(head).collect();
+    let end: String = text.chars().skip(count - tail).collect();
+    format!("{start}…{end}")
 }
 
 #[cfg(test)]
@@ -212,6 +217,12 @@ mod tests {
         assert_eq!(
             network_name("cashu::mint.example.com"),
             "Cashu (mint.example.com)"
+        );
+        assert_eq!(
+            network_name(
+                "fedimint::fed11qgqzc2nhwden5te0vejkg6tdd9h8gepwvejkg6tdd9h8garhduhx6at5d9h8jmn9wshxxmmd9uqqzgxg6s3evnr6m9zdxr6hxkdkukexpcs3mn7mj3g5pc5dfh63l4tj6g9zk4er"
+            ),
+            "Fedimint (fed11q…9zk4er)"
         );
     }
 

@@ -362,17 +362,26 @@ pub fn status_hero(
                 .color(color)
                 .text(title.into()),
         )
-        .maybe_child(detail.map(|detail| {
-            paragraph()
+        .maybe_child(detail.as_ref().map(|detail| {
+            SelectableText::new()
                 .width(Size::fill())
                 .text_align(TextAlign::Center)
                 .font_size(13.)
                 .color(palette().text_secondary)
-                .span(detail)
+                .span(detail.clone())
         }))
+        // A failure's detail is the error, worth copying into a bug report.
+        .maybe_child(
+            detail
+                .filter(|_| color == NEGATIVE)
+                .map(|text| CopyButton { text }),
+        )
 }
 
+/// A tinted message. Its text can be selected, and errors ([`NEGATIVE`]) get a button to copy
+/// them.
 pub fn notice(text: impl Into<String>, color: Color) -> Rect {
+    let text = text.into();
     rect()
         .horizontal()
         .width(Size::fill())
@@ -386,13 +395,46 @@ pub fn notice(text: impl Into<String>, color: Color) -> Rect {
                 .width(1.)
                 .alignment(BorderAlignment::Inner),
         )
+        .cross_align(Alignment::center())
         .child(
-            label()
+            SelectableText::new()
                 .width(Size::flex(1.))
                 .font_size(14.)
                 .color(color)
-                .text(text.into()),
+                .span(text.clone()),
         )
+        .maybe_child((color == NEGATIVE).then(|| CopyButton { text }))
+}
+
+/// A small button that copies `text` and briefly shows a check mark.
+#[derive(PartialEq)]
+pub struct CopyButton {
+    pub text: String,
+}
+
+impl Component for CopyButton {
+    fn render(&self) -> impl IntoElement {
+        let mut copied = use_state(|| false);
+        let text = self.text.clone();
+        rect()
+            .padding(8.)
+            .corner_radius(99.)
+            .background(palette().surface_primary)
+            .cursor(CursorIcon::Pointer)
+            .on_press(move |_| {
+                let _ = Clipboard::set(text.clone());
+                copied.set(true);
+            })
+            .child(icon(
+                if copied() {
+                    lucide::check()
+                } else {
+                    lucide::copy()
+                },
+                16.,
+                ACCENT,
+            ))
+    }
 }
 
 pub fn empty_state(text: impl Into<String>) -> Rect {
