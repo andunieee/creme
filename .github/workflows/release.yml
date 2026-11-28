@@ -7,6 +7,8 @@ name: Release
 #   android : .apk (arm64; signed with the ANDROID_KEYSTORE_* secrets when set, with the debug key otherwise)
 # Both network variants are built: mainnet and testnet. The Android package ids differ, so both can
 # be installed side by side on one phone.
+# After the GitHub release, the mainnet .apk is also published to Zapstore (see the zapstore job and
+# zapstore.yaml); it is skipped, with a warning, until its secrets are set.
 # Crème depends on cassis, hypereffect, freya-hypereffect and freya-cop by path (../<repo>), so each
 # job checks them out next to it, on their default branches.
 
@@ -314,7 +316,60 @@ jobs:
           - **linux**: `.deb` (Debian, Ubuntu), `.rpm` (Fedora, openSUSE), `.AppImage` (any distro, needs FUSE: or run it with `--appimage-extract-and-run`), or `.tar.gz` (unpack and run `bin/creme`).
           - **windows**: the `-setup-` `.msi` (per user, no admin rights), or extract the `.zip` and run `creme.exe`. Unsigned: SmartScreen asks "Run anyway".
           - **macos**: Apple Silicon `.dmg`, unsigned: first launch right-click > Open, or `xattr -dr com.apple.quarantine /Applications/Creme.app`.
-          - **android**: the `.apk` (Android 7+, arm64). Allow installing from unknown sources.
+          - **android**: the `.apk` (Android 7+, arm64), or the mainnet build from [Zapstore](https://zapstore.dev). Allow installing from unknown sources.
           NOTES
           gh release create "$TAG" --verify-tag --generate-notes --notes-file "$NOTES"
           gh release upload "$TAG" "$FLAT"/* --clobber
+
+  # Publishes the release's mainnet .apk to Zapstore (zapstore.yaml). Needs ZAPSTORE_OWNER_NSEC: the nsec (or a
+  # bunker:// URL) of the Nostr key that owns the app. Zapstore ties the app to its signing certificate through a
+  # NIP-C1 proof, which packaging/zapstore makes from the release keystore, so the ANDROID_KEYSTORE_* secrets must
+  # be set too: a debug-signed .apk would bind the listing to the runner's throwaway key.
+  zapstore:
+    needs: release
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: creme }
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: creme/packaging/zapstore/go.mod
+          cache-dependency-path: creme/packaging/zapstore/go.sum
+
+      # keytool converts the release .jks to the PKCS#12 the proof signer reads.
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Publish
+        env:
+          SIGN_WITH: ${{ secrets.ZAPSTORE_OWNER_NSEC || secrets.ZAPSTORE_SIGN_WITH }}
+          GITHUB_TOKEN: ${{ github.token }}
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -z "$SIGN_WITH" ]; then
+            echo "::warning::ZAPSTORE_OWNER_NSEC is not set, skipping the Zapstore publish"
+            exit 0
+          fi
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            echo "::warning::ANDROID_KEYSTORE_BASE64 is not set, skipping the Zapstore publish"
+            exit 0
+          fi
+          printf '%s' "$KEYSTORE_BASE64" | tr -d ' \t\r\n' | base64 -d > "$RUNNER_TEMP/android-release.jks"
+          # The proof signer in packaging/zapstore reads PKCS#12; convert the JKS release keystore to it.
+          keytool -importkeystore -noprompt \
+            -srckeystore "$RUNNER_TEMP/android-release.jks" -srcstorepass "$KEYSTORE_PASSWORD" \
+            -srcalias "${KEY_ALIAS:-creme}" -srckeypass "${KEY_PASSWORD:-$KEYSTORE_PASSWORD}" \
+            -destkeystore "$RUNNER_TEMP/android-release.p12" -deststoretype PKCS12 \
+            -deststorepass "$KEYSTORE_PASSWORD" -destkeypass "$KEYSTORE_PASSWORD"
+          export ANDROID_KEYSTORE="$RUNNER_TEMP/android-release.p12"
+          export ANDROID_KEYSTORE_PASSWORD="$KEYSTORE_PASSWORD"
+          (cd packaging/zapstore && go build -o "$RUNNER_TEMP/zapstore" .)
+          "$RUNNER_TEMP/zapstore"

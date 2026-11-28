@@ -1,0 +1,17 @@
+# Zapstore listing for the Android app. The "Publish to Zapstore" step in
+# .github/workflows/release.yml publishes the mainnet .apk of each v* GitHub
+# release (the testnet .apk is not listed: it has its own package id).
+repository: https://github.com/andunieee/creme
+release_filter: '^v[0-9]+\.[0-9]+\.[0-9]+$'
+match: '^creme-android-mainnet-.*\.apk$'
+name: Crème
+summary: A Liquid wallet that pays with Cassis
+description: |
+  Crème is a Liquid wallet whose main way to pay is Cassis, over the Cassis Order Protocol. It holds your L-BTC, scans and pays Cassis invoices, sends and receives over Liquid, and runs its own payment portal, all from one recovery phrase.
+website: https://github.com/andunieee/creme
+icon: packaging/icons/512.png
+tags:
+  - liquid
+  - wallet
+  - bitcoin
+  - cassis

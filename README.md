@@ -98,6 +98,8 @@ The testnet build is `Creme Testnet.app`.
 
 Android 7+, on a 64-bit ARM phone.
 
+**Zapstore**: install [Zapstore](https://zapstore.dev) and search for Crème. It lists the mainnet build and keeps it up to date.
+
 **Manually**: download the `.apk`, open it and allow installing from this source. The mainnet and testnet APKs have different package ids, so both can be installed at once.
 
 **With adb**, on a phone connected over `adb`:
