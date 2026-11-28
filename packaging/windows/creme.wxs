@@ -22,7 +22,7 @@
     <!-- Per-user components are kept by a registry value rather than by their file. -->
     <DirectoryRef Id="INSTALLDIR">
       <Component Id="App" Guid="$(var.AppGuid)">
-        <File Id="CrèmeExe" Source="$(var.Exe)" Name="creme.exe" />
+        <File Id="CremeExe" Source="$(var.Exe)" Name="creme.exe" />
         <RemoveFolder Id="RemoveInstallDir" On="uninstall" />
         <RegistryValue Root="HKCU" Key="Software\$(var.Package)" Name="app" Type="integer" Value="1" KeyPath="yes" />
       </Component>
