@@ -52,7 +52,7 @@ impl Component for TransactionsScreen {
                         .padding((2., 16.))
                         .corner_radius(20.)
                         .background(palette().surface_secondary)
-                        .child(tx_list(&shown))
+                        .child(tx_list(&shown, false))
                         .into_element()
                 }
             }

@@ -8,6 +8,7 @@ use crate::{
     app::Route,
     engine::ServiceView,
     fmt,
+    motion::{Appear, STAGGER_MS},
     screens::sheet_card,
     state::{FlowRequest, PendingFlow},
     ui::*,
@@ -90,9 +91,12 @@ fn open(mut pending_flow: State<Option<FlowRequest>>, service: &ServiceView) {
     let _ = RouterContext::get().push(Route::Order);
 }
 
-/// The pinned services, or the latest ones when none is, and a way to pin them.
+/// The pinned services, or the latest ones when none is, and a way to pin them. With `intro`,
+/// they come in one after the other.
 #[derive(PartialEq)]
-pub struct Services;
+pub struct Services {
+    pub intro: bool,
+}
 
 impl Component for Services {
     fn render(&self) -> impl IntoElement {
@@ -128,12 +132,13 @@ impl Component for Services {
         };
         let colors = palette();
 
-        let tiles = shown.into_iter().map(|service| {
+        let intro = self.intro;
+        let tiles = shown.into_iter().enumerate().map(|(i, service)| {
             let name = title(service);
             let picture = avatar(&name, service.icon.as_deref(), 52.);
             let service = service.clone();
-            rect()
-                .key(service.uri.clone())
+            let key = service.uri.clone();
+            let tile = rect()
                 .width(Size::px(68.))
                 .spacing(6.)
                 .cross_align(Alignment::center())
@@ -149,7 +154,15 @@ impl Component for Services {
                         .max_lines(1)
                         .text_overflow(TextOverflow::Ellipsis)
                         .text(name),
-                )
+                );
+            rect()
+                .key(key)
+                .child(Appear {
+                    child: tile.into_element(),
+                    run: intro,
+                    delay: i as u64 * STAGGER_MS,
+                    fill: false,
+                })
                 .into_element()
         });
 

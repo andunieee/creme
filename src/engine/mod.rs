@@ -9,6 +9,7 @@ mod coins;
 mod invoice;
 mod liquid;
 mod portal;
+mod prefs;
 mod price;
 mod services;
 pub mod store;

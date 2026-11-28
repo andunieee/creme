@@ -111,128 +111,130 @@ impl Component for SendScreen {
         };
 
         let colors = palette();
-        let body: Element =
-            match stage.read().clone() {
-                Stage::Compose => rect()
-                    .width(Size::fill())
-                    .spacing(16.)
-                    .child(
-                        rect()
-                            .horizontal()
-                            .width(Size::fill())
-                            .content(Content::flex())
-                            .spacing(8.)
-                            .cross_align(Alignment::center())
-                            .child(
-                                Input::new(address)
-                                    .width(Size::flex(1.))
-                                    .placeholder("Liquid address"),
-                            )
-                            .child(
-                                rect()
-                                    .padding(10.)
-                                    .corner_radius(12.)
-                                    .background(colors.surface_secondary)
-                                    .cursor(CursorIcon::Pointer)
-                                    .on_press(move |_| {
-                                        if let Ok(text) = Clipboard::get() {
-                                            address.set(text.trim().to_owned());
-                                        }
-                                    })
-                                    .child(icon(lucide::clipboard_paste(), 20., ACCENT)),
-                            ),
-                    )
-                    .maybe_child(note.map(|l| kv_row("Description", l)))
-                    .child(AmountKeypad {
-                        amount,
-                        presets: PRESETS,
-                        all: Some(send_all),
-                    })
-                    .maybe_child(error.read().clone().map(|e| notice(e, NEGATIVE)))
-                    .child(
-                        wide_button(if busy() {
-                            "Calculating fee…"
-                        } else {
-                            "Review"
-                        })
-                        .filled()
-                        .enabled(
-                            !address.read().trim().is_empty()
-                                && (send_all() || amount() > 0)
-                                && !busy(),
+        let body: Element = match stage.read().clone() {
+            Stage::Compose => rect()
+                .width(Size::fill())
+                .spacing(16.)
+                .child(
+                    rect()
+                        .horizontal()
+                        .width(Size::fill())
+                        .content(Content::flex())
+                        .spacing(8.)
+                        .cross_align(Alignment::center())
+                        .child(
+                            Input::new(address)
+                                .width(Size::flex(1.))
+                                .placeholder("Liquid address"),
                         )
-                        .on_press(review),
-                    )
-                    .into_element(),
-                Stage::Review(preview) => rect()
-                    .width(Size::fill())
-                    .spacing(18.)
-                    .child(
-                        rect()
-                            .width(Size::fill())
-                            .padding(22.)
-                            .spacing(10.)
-                            .corner_radius(26.)
-                            .background(colors.primary)
-                            .cross_align(Alignment::center())
-                            .child(
-                                label()
-                                    .font_size(13.)
-                                    .color(Color::WHITE.with_a(190))
-                                    .text("YOU SEND"),
-                            )
-                            .child(amount_view(preview.amount_sat))
-                            .child(label().font_size(13.).color(Color::WHITE.with_a(190)).text(
-                                format!("+ {} fee", fmt::sats(preview.fee_sat)),
-                            )),
-                    )
-                    .child(card(vec![
-                        field("To", preview.address.clone()),
-                        kv_row("Total", fmt::sats(preview.amount_sat + preview.fee_sat)),
-                    ]))
-                    .maybe(!preview.confidential, |el| {
-                        el.child(notice(
-                            "Unconfidential address: the amount and asset will be visible on-chain.",
-                            PENDING,
-                        ))
+                        .child(
+                            rect()
+                                .padding(10.)
+                                .corner_radius(12.)
+                                .background(colors.surface_secondary)
+                                .cursor(CursorIcon::Pointer)
+                                .on_press(move |_| {
+                                    if let Ok(text) = Clipboard::get() {
+                                        address.set(text.trim().to_owned());
+                                    }
+                                })
+                                .child(icon(lucide::clipboard_paste(), 20., ACCENT)),
+                        ),
+                )
+                .maybe_child(note.map(|l| kv_row("Description", l)))
+                .child(AmountKeypad {
+                    amount,
+                    presets: PRESETS,
+                    all: Some(send_all),
+                })
+                .maybe_child(error.read().clone().map(|e| notice(e, NEGATIVE)))
+                .child(
+                    wide_button(if busy() {
+                        "Calculating fee…"
+                    } else {
+                        "Review"
                     })
-                    .child(
-                        wide_button(if busy() { "Sending…" } else { "Send" })
-                            .filled()
-                            .enabled(!busy())
-                            .on_press({
-                                let (mut confirm, preview) = (confirm.clone(), preview.clone());
-                                move |_| confirm(preview.clone())
-                            }),
+                    .filled()
+                    .enabled(
+                        !address.read().trim().is_empty()
+                            && (send_all() || amount() > 0)
+                            && !busy(),
                     )
-                    .child(
-                        wide_button("Edit")
-                            .flat()
-                            .enabled(!busy())
-                            .on_press(move |_| stage.set(Stage::Compose)),
-                    )
-                    .into_element(),
-                Stage::Sent { txid, sats } => rect()
-                    .width(Size::fill())
-                    .padding((24., 0.))
-                    .spacing(16.)
-                    .center()
-                    .child(icon_badge(lucide::send(), 76., Color::WHITE, ACCENT))
-                    .child(
-                        label()
-                            .font_size(24.)
-                            .font_weight(FontWeight::BOLD)
-                            .text(format!("Sent {}", fmt::sats(sats))),
-                    )
-                    .child(card(vec![
-                        field("Transaction", txid.clone()),
-                        field("Explorer", engine.explorer_url(&txid)),
-                    ]))
-                    .child(wide_button("Done").filled().on_press(|_| {
-                        freya::router::RouterContext::get().go_back();
-                    }))
-                    .into_element(),
-            };
+                    .on_press(review),
+                )
+                .into_element(),
+            Stage::Review(preview) => rect()
+                .width(Size::fill())
+                .spacing(18.)
+                .child(
+                    rect()
+                        .width(Size::fill())
+                        .padding(22.)
+                        .spacing(10.)
+                        .corner_radius(26.)
+                        .background(colors.primary)
+                        .cross_align(Alignment::center())
+                        .child(
+                            label()
+                                .font_size(13.)
+                                .color(Color::WHITE.with_a(190))
+                                .text("YOU SEND"),
+                        )
+                        .child(amount_view(preview.amount_sat))
+                        .child(
+                            label()
+                                .font_size(13.)
+                                .color(Color::WHITE.with_a(190))
+                                .text(format!("+ {} fee", fmt::sats(preview.fee_sat))),
+                        ),
+                )
+                .child(card(vec![
+                    field("To", preview.address.clone()),
+                    kv_row("Total", fmt::sats(preview.amount_sat + preview.fee_sat)),
+                ]))
+                .maybe(!preview.confidential, |el| {
+                    el.child(notice(
+                        "Unconfidential address: the amount and asset will be visible on-chain.",
+                        PENDING,
+                    ))
+                })
+                .child(
+                    wide_button(if busy() { "Sending…" } else { "Send" })
+                        .filled()
+                        .enabled(!busy())
+                        .on_press({
+                            let (mut confirm, preview) = (confirm.clone(), preview.clone());
+                            move |_| confirm(preview.clone())
+                        }),
+                )
+                .child(
+                    wide_button("Edit")
+                        .flat()
+                        .enabled(!busy())
+                        .on_press(move |_| stage.set(Stage::Compose)),
+                )
+                .into_element(),
+            Stage::Sent { txid, sats } => rect()
+                .width(Size::fill())
+                .padding((24., 0.))
+                .spacing(16.)
+                .center()
+                .child(icon_badge(lucide::send(), 76., Color::WHITE, ACCENT))
+                .child(
+                    label()
+                        .font_size(24.)
+                        .font_weight(FontWeight::BOLD)
+                        .text(format!("Sent {}", fmt::sats(sats))),
+                )
+                .child(card(vec![
+                    field("Transaction", txid.clone()),
+                    field("Explorer", engine.explorer_url(&txid)),
+                ]))
+                .child(wide_button("Done").filled().on_press(|_| {
+                    freya::router::RouterContext::get().go_back();
+                }))
+                .into_element(),
+        };
 
         ScrollView::new()
             .width(Size::fill())

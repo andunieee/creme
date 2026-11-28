@@ -1,10 +1,15 @@
-use freya::{clipboard::Clipboard, icons::lucide, prelude::*, router::RouterContext};
+use std::{cell::Cell, rc::Rc};
+
+use freya::{animation::*, clipboard::Clipboard, icons::lucide, prelude::*, router::RouterContext};
 use qrcode::{QrCode, render::svg};
 
 use crate::{
     app::Route,
     engine::{Currency, Engine, TxKind, TxStatus, TxView},
     fmt,
+    motion::{
+        Appear, Bottle, HeroMark, Mood, STAGGER_MS, ease_out, shake, span, start, time, use_still,
+    },
     state::{Refresh, SelectedTx},
 };
 
@@ -262,6 +267,11 @@ pub fn pill(text: impl Into<String>, color: Color) -> Rect {
 
 /// An amount with its unit set smaller: `12,345 sat`.
 pub fn amount(sats: u64, size: f32, color: Color) -> Rect {
+    amount_tinted(sats, size, color, color.with_a(170))
+}
+
+/// [`amount`] with the unit in a color of its own.
+pub fn amount_tinted(sats: u64, size: f32, color: Color, unit: Color) -> Rect {
     rect()
         .horizontal()
         .spacing(size * 0.2)
@@ -277,25 +287,38 @@ pub fn amount(sats: u64, size: f32, color: Color) -> Rect {
             label()
                 .font_size(size * 0.45)
                 .font_weight(FontWeight::BOLD)
-                .color(color.with_a(170))
+                .color(unit)
                 .margin((0., 0., size * 0.12, 0.))
                 .text("sat"),
         )
 }
 
+/// The bottle filling while something loads.
 pub fn loading() -> Rect {
     rect()
         .width(Size::fill())
-        .padding(32.)
+        .padding(28.)
+        .spacing(8.)
         .center()
-        .child(label().color(palette().text_secondary).text("Loading…"))
+        .child(Bottle {
+            size: 44.,
+            busy: true,
+        })
+        .child(
+            label()
+                .font_size(13.)
+                .color(palette().text_secondary)
+                .text("Loading…"),
+        )
 }
 
-/// A large, tinted mark at the top of a payment screen: its icon, the state the payment is in,
-/// and a line of detail. Pending payments pass [`PENDING`], failed ones [`NEGATIVE`].
+/// A large, tinted mark at the top of a payment screen: its icon, moving as `mood` says, the
+/// state the payment is in, and a line of detail. Pending payments pass [`PENDING`], failed ones
+/// [`NEGATIVE`].
 pub fn status_hero(
     bytes: Bytes,
     color: Color,
+    mood: Mood,
     title: impl Into<String>,
     detail: Option<String>,
 ) -> Rect {
@@ -306,7 +329,11 @@ pub fn status_hero(
         .padding((20., 16.))
         .corner_radius(20.)
         .background(color.with_a(24))
-        .child(icon_badge(bytes, 72., color, color.with_a(40)))
+        .child(HeroMark {
+            glyph: bytes,
+            color,
+            mood,
+        })
         .child(
             label()
                 .font_size(22.)
@@ -413,6 +440,16 @@ impl Component for QrCard {
             let data = self.data.clone();
             move || qr_svg(&data)
         });
+        let still = use_still();
+        // Each new code grows into place, then a gleam crosses it once.
+        let reveal = use_animation_with_dependencies(&self.data, move |conf, _| {
+            conf.on_creation(start(still));
+            conf.on_change(OnChange::Rerun);
+            AnimNum::new(0., 1.).time(time(still, 1100))
+        });
+        let t = reveal.get().value();
+        let grow = ease_out(span(t, 0., 0.35));
+        let gleam = span(t, 0.3, 1.);
 
         rect()
             .width(Size::fill())
@@ -423,16 +460,33 @@ impl Component for QrCard {
                     .padding(6.)
                     .corner_radius(30.)
                     .background(colors.primary)
+                    .opacity(grow)
+                    .scale(0.88 + 0.12 * grow)
                     .child(
                         rect()
                             .padding(12.)
                             .corner_radius(24.)
+                            .overflow(Overflow::Clip)
                             .background(Color::WHITE)
                             .map(qr.read().clone(), |el, bytes| {
                                 el.child(
                                     SvgViewer::new((self.data.clone(), bytes))
                                         .width(Size::px(250.))
                                         .height(Size::px(250.)),
+                                )
+                            })
+                            .maybe(gleam > 0. && gleam < 1., |el| {
+                                el.child(
+                                    rect()
+                                        .position(
+                                            Position::new_absolute()
+                                                .top(-60.)
+                                                .left(-120. + ease_out(gleam) * 434.),
+                                        )
+                                        .width(Size::px(56.))
+                                        .height(Size::px(394.))
+                                        .rotate(20.)
+                                        .background(ACCENT_LIGHT.with_a(70)),
                                 )
                             }),
                     ),
@@ -484,54 +538,117 @@ pub fn wide_button(text: impl Into<String>) -> Button {
 
 /// Two or more choices side by side, one picked.
 pub fn segmented<T: Clone + PartialEq + 'static>(
-    mut state: State<T>,
+    state: State<T>,
     options: &[(T, &'static str)],
-) -> Rect {
-    let colors = palette();
-    rect()
-        .horizontal()
-        .width(Size::fill())
-        .content(Content::flex())
-        .padding(4.)
-        .spacing(4.)
-        .corner_radius(16.)
-        .background(colors.surface_tertiary)
-        .children(options.iter().map(|(value, text)| {
-            let selected = *state.read() == *value;
-            let value = value.clone();
-            rect()
-                .width(Size::flex(1.))
-                .padding((9., 8.))
-                .corner_radius(12.)
-                .center()
-                .maybe(selected, |el| {
-                    el.background(colors.primary).shadow(
-                        Shadow::new()
-                            .y(3.)
-                            .blur(10.)
-                            .color(colors.primary.with_a(90)),
-                    )
-                })
-                .cursor(CursorIcon::Pointer)
-                .on_press(move |_| state.set(value.clone()))
-                .child(
-                    label()
-                        .font_size(14.)
-                        .font_weight(if selected {
-                            FontWeight::BOLD
-                        } else {
-                            FontWeight::NORMAL
-                        })
-                        .color(if selected {
-                            Color::WHITE
-                        } else {
-                            colors.text_secondary
-                        })
-                        .max_lines(1)
-                        .text(*text),
+) -> Segmented<T> {
+    Segmented {
+        state,
+        options: options.to_vec(),
+    }
+}
+
+/// See [`segmented`]: the pill behind the picked choice slides to the next one.
+#[derive(PartialEq)]
+pub struct Segmented<T: Clone + PartialEq + 'static> {
+    state: State<T>,
+    options: Vec<(T, &'static str)>,
+}
+
+impl<T: Clone + PartialEq + 'static> Component for Segmented<T> {
+    fn render(&self) -> impl IntoElement {
+        const PAD: f32 = 4.;
+        let colors = palette();
+        let mut state = self.state;
+        let picked = self
+            .options
+            .iter()
+            .position(|(value, _)| *state.read() == *value)
+            .unwrap_or(0);
+        let mut size = use_state(|| (0f32, 0f32));
+        // Where the pill shows now, in choices, so a new pick slides on from there.
+        let at = use_hook(|| Rc::new(Cell::new(picked as f32)));
+        let still = use_still();
+        let slide = use_animation_with_dependencies(&picked, {
+            let at = at.clone();
+            move |conf, &picked| {
+                conf.on_creation(OnCreation::Finish);
+                conf.on_change(OnChange::Rerun);
+                AnimNum::new(at.get(), picked as f32)
+                    .time(time(still, 260))
+                    .ease(Ease::Out)
+                    .function(Function::Cubic)
+            }
+        });
+        let x = slide.get().value();
+        at.set(x);
+
+        let count = self.options.len().max(1) as f32;
+        let (width, height) = size();
+        let slot = (width - PAD * 2. - PAD * (count - 1.)) / count;
+
+        rect()
+            .horizontal()
+            .width(Size::fill())
+            .content(Content::flex())
+            .padding(PAD)
+            .spacing(PAD)
+            .corner_radius(16.)
+            .background(colors.surface_tertiary)
+            .on_sized(move |e: Event<SizedEventData>| {
+                size.set_if_modified((e.area.width(), e.area.height()))
+            })
+            .maybe(width > 0., |el| {
+                el.child(
+                    rect()
+                        .position(
+                            // From inside the padding, as absolute children are.
+                            Position::new_absolute()
+                                .top(0.)
+                                .left(x * (slot + PAD)),
+                        )
+                        .width(Size::px(slot))
+                        .height(Size::px(height - PAD * 2.))
+                        .corner_radius(12.)
+                        .background(colors.primary)
+                        .shadow(
+                            Shadow::new()
+                                .y(3.)
+                                .blur(10.)
+                                .color(colors.primary.with_a(90)),
+                        ),
                 )
-                .into_element()
-        }))
+            })
+            .children(self.options.iter().enumerate().map(|(i, (value, text))| {
+                let selected = i == picked;
+                let value = value.clone();
+                rect()
+                    .width(Size::flex(1.))
+                    .padding((9., 8.))
+                    .corner_radius(12.)
+                    .center()
+                    // Until the row is measured the pill cannot be placed: the choice shows it.
+                    .maybe(selected && width <= 0., |el| el.background(colors.primary))
+                    .cursor(CursorIcon::Pointer)
+                    .on_press(move |_| state.set(value.clone()))
+                    .child(
+                        label()
+                            .font_size(14.)
+                            .font_weight(if selected {
+                                FontWeight::BOLD
+                            } else {
+                                FontWeight::NORMAL
+                            })
+                            .color(if selected {
+                                Color::WHITE
+                            } else {
+                                colors.text_secondary
+                            })
+                            .max_lines(1)
+                            .text(*text),
+                    )
+                    .into_element()
+            }))
+    }
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -579,6 +696,7 @@ impl Component for AmountKeypad {
         let colors = palette();
         let value = amount();
         let all_on = all.map(|state| state()).unwrap_or(false);
+        let (nudge, mut refuse) = use_keypad_motion(&(value, all_on));
         let press_key = move |key: Key| {
             // Typing after "Send all" starts a new amount rather than extending the old one.
             if all_on {
@@ -598,6 +716,9 @@ impl Component for AmountKeypad {
                 Key::Backspace => current / 10,
                 _ => current,
             };
+            if next == current {
+                refuse.start();
+            }
             amount.set_if_modified(next);
         };
 
@@ -610,7 +731,7 @@ impl Component for AmountKeypad {
                     .padding((8., 0.))
                     .center()
                     .spacing(12.)
-                    .child(if all_on {
+                    .child(typed_amount(nudge, refuse, if all_on {
                         label()
                             .font_size(40.)
                             .font_weight(FontWeight::EXTRA_BOLD)
@@ -628,7 +749,7 @@ impl Component for AmountKeypad {
                             },
                         )
                         .into_element()
-                    })
+                    }))
                     .child(
                         rect()
                             .horizontal()
@@ -714,6 +835,7 @@ impl Component for FiatKeypad {
         let colors = palette();
         let text = amount.read().clone();
         let shown = fmt::parse_fiat(&text, currency).unwrap_or(0.);
+        let (nudge, mut refuse) = use_keypad_motion(&text);
         let press_key = move |key: Key| {
             let text = amount.read().clone();
             let next = match key {
@@ -722,14 +844,16 @@ impl Component for FiatKeypad {
                     fiat_digit(&text, 0, currency).and_then(|once| fiat_digit(&once, 0, currency))
                 }
                 Key::Separator => fiat_separator(&text, currency),
-                Key::Backspace => {
+                Key::Backspace if !text.is_empty() => {
                     let mut next = text;
                     next.pop();
                     Some(next)
                 }
+                Key::Backspace => None,
             };
-            if let Some(next) = next {
-                amount.set_if_modified(next);
+            match next {
+                Some(next) => amount.set_if_modified(next),
+                None => refuse.start(),
             }
         };
         let keys = if currency.decimals() == 0 {
@@ -747,7 +871,9 @@ impl Component for FiatKeypad {
                     .padding((8., 0.))
                     .center()
                     .spacing(12.)
-                    .child(
+                    .child(typed_amount(
+                        nudge,
+                        refuse,
                         label()
                             .font_size(44.)
                             .font_weight(FontWeight::EXTRA_BOLD)
@@ -756,8 +882,9 @@ impl Component for FiatKeypad {
                             } else {
                                 colors.text_primary
                             })
-                            .text(fmt::fiat(shown, currency)),
-                    )
+                            .text(fmt::fiat(shown, currency))
+                            .into_element(),
+                    ))
                     .child(
                         rect()
                             .horizontal()
@@ -837,33 +964,106 @@ fn fiat_separator(text: &str, currency: Currency) -> Option<String> {
     })
 }
 
-fn keypad_button(key: Key, mut on_press: impl FnMut(Key) + 'static) -> Rect {
-    let colors = palette();
+/// The amount above a keypad moves: up into place each time it changes, from side to side when a
+/// key can do nothing to it. The second is started by the keypad.
+fn use_keypad_motion<D: Clone + PartialEq + 'static>(
+    typed: &D,
+) -> (UseAnimation<AnimNum>, UseAnimation<AnimNum>) {
+    let still = use_still();
+    let nudge = use_animation_with_dependencies(typed, move |conf, _| {
+        conf.on_creation(OnCreation::Finish);
+        conf.on_change(OnChange::Rerun);
+        AnimNum::new(1., 0.)
+            .time(time(still, 160))
+            .function(Function::Cubic)
+    });
+    let refuse = use_animation(move |conf| {
+        conf.on_creation(OnCreation::Finish);
+        AnimNum::new(0., 1.).time(time(still, 380))
+    });
+    (nudge, refuse)
+}
+
+/// The amount being typed, moving as [`use_keypad_motion`] says.
+fn typed_amount(
+    nudge: UseAnimation<AnimNum>,
+    refuse: UseAnimation<AnimNum>,
+    amount: Element,
+) -> Rect {
     rect()
-        .width(Size::flex(1.))
-        .height(Size::px(50.))
-        .center()
-        .corner_radius(25.)
-        .cursor(CursorIcon::Pointer)
-        .on_press(move |_| on_press(key))
-        .child(match key {
-            Key::Digit(d) => label()
-                .font_size(24.)
-                .font_weight(FontWeight::MEDIUM)
-                .text(d.to_string())
-                .into_element(),
-            Key::DoubleZero => label()
-                .font_size(24.)
-                .font_weight(FontWeight::MEDIUM)
-                .text("00")
-                .into_element(),
-            Key::Separator => label()
-                .font_size(24.)
-                .font_weight(FontWeight::MEDIUM)
-                .text(".")
-                .into_element(),
-            Key::Backspace => icon(lucide::delete(), 24., colors.text_secondary).into_element(),
-        })
+        .offset_y(nudge.get().value() * 8.)
+        .offset_x(shake(refuse.get().value()))
+        .child(amount)
+}
+
+fn keypad_button(key: Key, on_press: impl FnMut(Key) + 'static) -> KeypadKey {
+    KeypadKey {
+        key,
+        on_press: EventHandler::new(on_press),
+    }
+}
+
+/// A key of a keypad, which lights up as it is pressed.
+#[derive(PartialEq)]
+struct KeypadKey {
+    key: Key,
+    on_press: EventHandler<Key>,
+}
+
+impl Component for KeypadKey {
+    fn render(&self) -> impl IntoElement {
+        let colors = palette();
+        let key = self.key;
+        let on_press = self.on_press.clone();
+        let still = use_still();
+        let mut flash = use_animation(move |conf| {
+            conf.on_creation(OnCreation::Finish);
+            AnimNum::new(1., 0.)
+                .time(time(still, 280))
+                .function(Function::Quad)
+        });
+        let glow = flash.get().value();
+        rect()
+            .width(Size::flex(1.))
+            .height(Size::px(50.))
+            .center()
+            .child(
+                rect()
+                    .width(Size::px(50.))
+                    .height(Size::px(50.))
+                    .center()
+                    .corner_radius(25.)
+                    .background(ACCENT.with_af32(0.22 * glow))
+                    .scale(1. - 0.08 * glow)
+                    .child(key_face(key, colors)),
+            )
+            .cursor(CursorIcon::Pointer)
+            .on_press(move |_| {
+                flash.start();
+                on_press.call(key);
+            })
+    }
+}
+
+fn key_face(key: Key, colors: ColorsSheet) -> Element {
+    match key {
+        Key::Digit(d) => label()
+            .font_size(24.)
+            .font_weight(FontWeight::MEDIUM)
+            .text(d.to_string())
+            .into_element(),
+        Key::DoubleZero => label()
+            .font_size(24.)
+            .font_weight(FontWeight::MEDIUM)
+            .text("00")
+            .into_element(),
+        Key::Separator => label()
+            .font_size(24.)
+            .font_weight(FontWeight::MEDIUM)
+            .text(".")
+            .into_element(),
+        Key::Backspace => icon(lucide::delete(), 24., colors.text_secondary).into_element(),
+    }
 }
 
 /// The icon and color of a transaction of `kind` in `status`.
@@ -966,8 +1166,9 @@ pub fn tx_status_pill(status: TxStatus) -> Option<Rect> {
     }
 }
 
-/// Rows for a list of transactions, with dividers between them.
-pub fn tx_list(txs: &[TxView]) -> Rect {
+/// Rows for a list of transactions, with dividers between them. With `intro`, they come in one
+/// after the other.
+pub fn tx_list(txs: &[TxView], intro: bool) -> Rect {
     rect()
         .width(Size::fill())
         .children(txs.iter().enumerate().map(|(i, tx)| {
@@ -975,7 +1176,12 @@ pub fn tx_list(txs: &[TxView]) -> Rect {
                 .key(tx.id.clone())
                 .width(Size::fill())
                 .maybe(i > 0, |el| el.child(divider()))
-                .child(TxRow { tx: tx.clone() })
+                .child(Appear {
+                    child: TxRow { tx: tx.clone() }.into_element(),
+                    run: intro,
+                    delay: i as u64 * STAGGER_MS,
+                    fill: true,
+                })
                 .into_element()
         }))
 }

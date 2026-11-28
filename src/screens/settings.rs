@@ -3,6 +3,7 @@ use freya::{icons::lucide, prelude::*};
 use crate::{
     app::wallet_theme,
     engine::{Currency, Identity, normalize_relay},
+    motion::Motion,
     picture,
     screens::avatar,
     ui::*,
@@ -66,6 +67,7 @@ impl Component for SettingsScreen {
                             .child(heading("Theme"))
                             .child(segmented(dark, &[(true, "Dark"), (false, "Light")])),
                     )
+                    .child(section("Motion", MotionSettings))
                     .child(
                         rect()
                             .width(Size::fill())
@@ -178,6 +180,49 @@ impl Component for SettingsScreen {
     }
 }
 
+/// Whether the screens animate, kept for the next time the wallet opens.
+#[derive(PartialEq)]
+struct MotionSettings;
+
+impl Component for MotionSettings {
+    fn render(&self) -> impl IntoElement {
+        let engine = use_engine();
+        let colors = palette();
+        let Some(Motion(mut still)) = use_try_consume::<Motion>() else {
+            return rect().into_element();
+        };
+        rect()
+            .horizontal()
+            .width(Size::fill())
+            .content(Content::flex())
+            .cross_align(Alignment::center())
+            .spacing(12.)
+            .padding((12., 0.))
+            .child(
+                rect()
+                    .width(Size::flex(1.))
+                    .spacing(2.)
+                    .child(label().text("Reduce motion"))
+                    .child(
+                        label()
+                            .font_size(12.)
+                            .color(colors.text_secondary)
+                            .text("Screens change without animating"),
+                    ),
+            )
+            .child(
+                Switch::new(WritableSetter::new(still(), move |on| {
+                    if let Err(e) = engine.set_reduce_motion(on) {
+                        tracing::warn!("could not save the motion setting: {e}");
+                    }
+                    still.set(on);
+                }))
+                .cursor(CursorIcon::Pointer),
+            )
+            .into_element()
+    }
+}
+
 /// The name and picture the payment portal shows payers, for the links that include them.
 #[derive(PartialEq)]
 struct IdentitySettings;
@@ -280,11 +325,7 @@ impl Component for IdentitySettings {
                             colors.border,
                         ),
                     })
-                    .child(
-                        rect()
-                            .width(Size::flex(1.))
-                            .child(label().text("Picture")),
-                    )
+                    .child(rect().width(Size::flex(1.)).child(label().text("Picture")))
                     .child(if busy() {
                         CircularLoader::new().size(22.).into_element()
                     } else {

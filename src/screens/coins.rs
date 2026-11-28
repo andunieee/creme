@@ -1,18 +1,21 @@
 //! The coins of the wallet and the HTLCs it locked, as pills that wrap, each opening to what
 //! there is to know of it.
 
-use freya::{icons::lucide, prelude::*, router::RouterContext};
+use std::{cell::RefCell, collections::HashSet, rc::Rc};
+
+use freya::{animation::*, icons::lucide, prelude::*, router::RouterContext};
 
 use crate::{
     app::Route,
     engine::{CoinView, LockedHtlcView},
     fmt,
+    motion::{Appear, STAGGER_MS, back_out, time, use_still},
     state::SelectedTx,
     ui::*,
 };
 
 /// A pill: a mark, the amount, then `note` smaller. `open` marks the one whose details show.
-fn coin_pill(mark: Rect, text: String, note: Option<String>, open: bool, tint: Color) -> Rect {
+fn coin_pill(mark: impl Into<Element>, text: String, note: Option<String>, open: bool, tint: Color) -> Rect {
     let colors = palette();
     rect()
         .horizontal()
@@ -51,13 +54,49 @@ fn coin_pill(mark: Rect, text: String, note: Option<String>, open: bool, tint: C
 
 /// A drop of `color`, confirmed or not.
 fn drop_mark(color: Color, glyph: Bytes) -> Rect {
+    drop_mark_moving(color, glyph, 1., 0.)
+}
+
+/// [`drop_mark`], its glyph `scale`d and a ring of `glow` around it.
+fn drop_mark_moving(color: Color, glyph: Bytes, scale: f32, glow: f32) -> Rect {
     rect()
         .width(Size::px(22.))
         .height(Size::px(22.))
         .corner_radius(11.)
         .center()
         .background(color.with_a(40))
-        .child(icon(glyph, 13., color))
+        .shadow(
+            Shadow::new()
+                .spread(4. * glow)
+                .color(color.with_af32(0.45 * glow)),
+        )
+        .child(rect().scale(scale).child(icon(glyph, 13., color)))
+}
+
+/// The drop of a coin, which pops and glows once as the coin gets confirmed.
+#[derive(PartialEq)]
+struct CoinMark {
+    color: Color,
+    glyph: Bytes,
+    confirmed: bool,
+}
+
+impl Component for CoinMark {
+    fn render(&self) -> impl IntoElement {
+        let still = use_still();
+        let pop = use_animation_with_dependencies(&self.confirmed, move |conf, _| {
+            conf.on_creation(OnCreation::Finish);
+            conf.on_change(OnChange::Rerun);
+            AnimNum::new(0., 1.).time(time(still, 700))
+        });
+        let t = pop.get().value();
+        drop_mark_moving(
+            self.color,
+            self.glyph.clone(),
+            0.3 + 0.7 * back_out(t / 0.6),
+            (t * std::f32::consts::PI).sin(),
+        )
+    }
 }
 
 /// Whether `coin` is confirmed, its block opening `explorer`, and how it came.
@@ -123,10 +162,12 @@ fn pills(children: Vec<Element>) -> Rect {
         .children(children)
 }
 
-/// The unspent outputs of the wallet.
+/// The unspent outputs of the wallet. With `intro`, they come in one after the other; later
+/// ones come in as they arrive.
 #[derive(PartialEq)]
 pub struct CoinPills {
     pub coins: Vec<CoinView>,
+    pub intro: bool,
 }
 
 impl Component for CoinPills {
@@ -134,6 +175,10 @@ impl Component for CoinPills {
         // By outpoint, so the open one stays open when the list is loaded again.
         let mut open = use_state(|| None::<String>);
         let engine = use_engine();
+        // The coins shown before, none until the first ones are.
+        let known = use_hook(|| Rc::new(RefCell::new(None::<HashSet<String>>)));
+        let first = known.borrow().is_none();
+        let intro = self.intro;
         let current = open.read().clone();
         let details = self
             .coins
@@ -146,37 +191,56 @@ impl Component for CoinPills {
                 ])
             });
 
+        let shown = pills(
+            self.coins
+                .iter()
+                .enumerate()
+                .map(|(i, c)| {
+                    let outpoint = c.outpoint.clone();
+                    let (color, glyph) = match (c.height, c.change) {
+                        (None, _) => (PENDING, lucide::hourglass()),
+                        (Some(_), true) => (CASSIS_BRIGHT, lucide::refresh_cw()),
+                        (Some(_), false) => (ACCENT, lucide::droplet()),
+                    };
+                    let fresh = !known
+                        .borrow()
+                        .as_ref()
+                        .is_some_and(|known| known.contains(&c.outpoint));
+                    let pill = coin_pill(
+                        CoinMark {
+                            color,
+                            glyph,
+                            confirmed: c.height.is_some(),
+                        },
+                        fmt::sats(c.amount_sat),
+                        None,
+                        current.as_ref() == Some(&c.outpoint),
+                        color,
+                    )
+                    .on_press(move |_| {
+                        let next =
+                            (open.read().as_ref() != Some(&outpoint)).then(|| outpoint.clone());
+                        open.set(next);
+                    });
+                    rect()
+                        .key(c.outpoint.clone())
+                        .child(Appear {
+                            child: pill.into_element(),
+                            run: if first { intro } else { fresh },
+                            delay: if first { i as u64 * STAGGER_MS } else { 0 },
+                            fill: false,
+                        })
+                        .into_element()
+                })
+                .collect(),
+        );
+        *known.borrow_mut() = Some(self.coins.iter().map(|c| c.outpoint.clone()).collect());
+
         rect()
             .width(Size::fill())
             .spacing(10.)
             .child(heading("Coins"))
-            .child(pills(
-                self.coins
-                    .iter()
-                    .map(|c| {
-                        let outpoint = c.outpoint.clone();
-                        let (color, glyph) = match (c.height, c.change) {
-                            (None, _) => (PENDING, lucide::hourglass()),
-                            (Some(_), true) => (CASSIS_BRIGHT, lucide::refresh_cw()),
-                            (Some(_), false) => (ACCENT, lucide::droplet()),
-                        };
-                        coin_pill(
-                            drop_mark(color, glyph),
-                            fmt::sats(c.amount_sat),
-                            None,
-                            current.as_ref() == Some(&c.outpoint),
-                            color,
-                        )
-                        .key(outpoint.clone())
-                        .on_press(move |_| {
-                            let next = (open.read().as_ref() != Some(&outpoint))
-                                .then(|| outpoint.clone());
-                            open.set(next);
-                        })
-                        .into_element()
-                    })
-                    .collect(),
-            ))
+            .child(shown)
             .maybe_child(details)
     }
 }

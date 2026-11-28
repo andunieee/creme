@@ -1,10 +1,11 @@
-use std::{collections::HashSet, time::Duration};
+use std::{cell::Cell, collections::HashSet, f32::consts::PI, rc::Rc, time::Duration};
 
-use freya::{icons::lucide, prelude::*, router::*};
+use freya::{animation::*, icons::lucide, prelude::*, router::*};
 
 use crate::{
     engine::{Chain, Engine, TxKind, TxStatus, TxView, store::unix_now},
     fmt,
+    motion::{Motion, ease_out, start, time, use_still},
     screens::*,
     state::{PendingFlow, PendingSend, Refresh, SelectedTx},
     ui::*,
@@ -21,6 +22,8 @@ const SIDEBAR_WIDTH: f32 = 220.;
 const CONTENT_WIDTH: f32 = 680.;
 /// How long the toast for an incoming payment stays up.
 const TOAST_DURATION: Duration = Duration::from_secs(6);
+/// How long the toast takes to leave.
+const TOAST_LEAVE: Duration = Duration::from_millis(220);
 /// Older incoming payments turning up in the history are not news.
 const TOAST_RECENT_SECS: u64 = 600;
 
@@ -132,6 +135,11 @@ pub fn app() -> impl IntoElement {
         Ok(engine) => {
             let changes = engine.changes();
             let mut payments = engine.watch_payments();
+            let still = use_state({
+                let engine = engine.clone();
+                move || engine.reduce_motion()
+            });
+            use_provide_context(move || Motion(still));
             use_provide_context(move || engine.clone());
             // What the wallet did on its own, like a sync finding a payment, shows.
             use_hook(move || {
@@ -192,6 +200,11 @@ pub enum Route {
 }
 
 impl Route {
+    /// Whether the screen is opened over a tab, rather than being one.
+    fn pushed(&self) -> bool {
+        matches!(self, Route::Send | Route::Order | Route::Transaction)
+    }
+
     /// The tab a screen belongs to.
     fn tab(&self) -> Route {
         match self {
@@ -219,6 +232,7 @@ impl Component for Shell {
         let insets = crate::insets::use_insets();
         let mut width = use_state(|| 0f32);
         let wide = width() >= SIDEBAR_FROM;
+        let route = use_route::<Route>();
         let order = use_open_order_provider();
         // The order flow stays open while its page or one of its payments shows.
         use_side_effect(move || {
@@ -239,7 +253,16 @@ impl Component for Shell {
                     .width(Size::fill())
                     .max_width(Size::px(CONTENT_WIDTH))
                     .height(Size::fill())
-                    .child(Outlet::<Route>::new())
+                    // A screen of its own each time the route changes, so it comes in.
+                    .child(
+                        rect()
+                            .key(std::mem::discriminant(&route))
+                            .expanded()
+                            .child(Enter {
+                                pushed: route.pushed(),
+                                child: Outlet::<Route>::new().into_element(),
+                            }),
+                    )
                     .child(ArrivalToast),
             );
 
@@ -308,6 +331,30 @@ fn counts(tx: &TxView) -> bool {
     }
 }
 
+/// A screen coming in: pushed ones from the right, tabs fading up into place.
+#[derive(PartialEq)]
+struct Enter {
+    pushed: bool,
+    child: Element,
+}
+
+impl Component for Enter {
+    fn render(&self) -> impl IntoElement {
+        let still = use_still();
+        let enter = use_animation(move |conf| {
+            conf.on_creation(start(still));
+            AnimNum::new(0., 1.).time(time(still, 240))
+        });
+        let p = ease_out(enter.get().value());
+        rect()
+            .expanded()
+            .opacity(p)
+            .offset_x(if self.pushed { (1. - p) * 36. } else { 0. })
+            .offset_y(if self.pushed { 0. } else { (1. - p) * 8. })
+            .child(self.child.clone())
+    }
+}
+
 /// The incoming payments a toast tells about.
 #[derive(Clone, PartialEq)]
 struct Arrival {
@@ -323,12 +370,12 @@ impl Component for ArrivalToast {
     fn render(&self) -> impl IntoElement {
         let engine = use_engine();
         let refresh = use_refresh();
-        let mut selected = use_consume::<SelectedTx>().0;
-        let colors = palette();
+        let selected = use_consume::<SelectedTx>().0;
         // The incoming payments seen so far, none until the history is first read: the ones it
         // has are old news.
         let mut seen = use_state(|| None::<HashSet<String>>);
         let mut shown = use_state(|| None::<Arrival>);
+        let mut leaving = use_state(|| false);
         let mut count = use_state(|| 0u64);
 
         use_side_effect(move || {
@@ -363,10 +410,15 @@ impl Component for ArrivalToast {
                 }
                 let id = *count.peek() + 1;
                 count.set(id);
+                leaving.set(false);
                 shown.set(Some(Arrival { id, txs: fresh }));
                 async_io::Timer::after(TOAST_DURATION).await;
                 if shown.peek().as_ref().is_some_and(|a| a.id == id) {
-                    shown.set(None);
+                    leaving.set(true);
+                    async_io::Timer::after(TOAST_LEAVE).await;
+                    if shown.peek().as_ref().is_some_and(|a| a.id == id) {
+                        shown.set(None);
+                    }
                 }
             });
         });
@@ -374,6 +426,60 @@ impl Component for ArrivalToast {
         let Some(arrival) = shown.read().clone() else {
             return rect().into_element();
         };
+        rect()
+            .key(arrival.id)
+            .layer(Layer::Overlay)
+            .position(Position::new_absolute().top(0.).left(0.))
+            .width(Size::func(|ctx| Some(ctx.parent)))
+            .child(ToastCard {
+                arrival,
+                leaving: leaving(),
+                shown,
+                selected,
+            })
+            .into_element()
+    }
+}
+
+/// The toast of one arrival: it drops in, drains a bar along its bottom while it stays up, and
+/// rises away as it goes.
+#[derive(PartialEq)]
+struct ToastCard {
+    arrival: Arrival,
+    leaving: bool,
+    shown: State<Option<Arrival>>,
+    selected: State<Option<String>>,
+}
+
+impl Component for ToastCard {
+    fn render(&self) -> impl IntoElement {
+        let colors = palette();
+        let still = use_still();
+        let enter = use_animation(move |conf| {
+            conf.on_creation(start(still));
+            AnimNum::new(0., 1.)
+                .time(time(still, 420))
+                .ease(Ease::Out)
+                .function(Function::Back)
+        });
+        let drain = use_animation(|conf| {
+            conf.on_creation(OnCreation::Run);
+            AnimNum::new(1., 0.).duration(TOAST_DURATION)
+        });
+        let leave = use_animation_with_dependencies(&self.leaving, move |conf, &leaving| {
+            conf.on_change(OnChange::Rerun);
+            AnimNum::new(0., if leaving { 1. } else { 0. })
+                .duration(if still { Duration::ZERO } else { TOAST_LEAVE })
+                .ease(Ease::In)
+                .function(Function::Quad)
+        });
+        let (enter, drain, leave) = (
+            enter.get().value(),
+            drain.get().value(),
+            leave.get().value(),
+        );
+
+        let arrival = &self.arrival;
         let total: u64 = arrival.txs.iter().map(|tx| tx.amount_sat).sum();
         let detail = match arrival.txs.as_slice() {
             [tx] => match tx.kind {
@@ -392,20 +498,18 @@ impl Component for ArrivalToast {
             [tx] => Some(tx.id.clone()),
             _ => None,
         };
+        let (mut shown, mut selected) = (self.shown, self.selected);
 
         rect()
-            .layer(Layer::Overlay)
-            .position(Position::new_absolute().top(12.).left(16.).right(16.))
-            .width(Size::func(|ctx| Some(ctx.parent - 32.)))
+            .width(Size::fill())
+            .padding((12., 16.))
+            .offset_y((enter - 1.) * 90. - leave * 90.)
+            .opacity(enter.clamp(0., 1.) * (1. - leave))
             .child(
                 rect()
-                    .horizontal()
                     .width(Size::fill())
-                    .content(Content::flex())
-                    .cross_align(Alignment::center())
-                    .spacing(12.)
-                    .padding((12., 14.))
                     .corner_radius(16.)
+                    .overflow(Overflow::Clip)
                     .background(colors.surface_primary)
                     .shadow(float_shadow())
                     .cursor(CursorIcon::Pointer)
@@ -416,32 +520,49 @@ impl Component for ArrivalToast {
                             let _ = RouterContext::get().push(Route::Transaction);
                         }
                     })
-                    .child(icon_badge(
-                        lucide::arrow_down_left(),
-                        36.,
-                        POSITIVE,
-                        POSITIVE.with_a(40),
-                    ))
                     .child(
                         rect()
-                            .width(Size::flex(1.))
-                            .spacing(2.)
+                            .horizontal()
+                            .width(Size::fill())
+                            .content(Content::flex())
+                            .cross_align(Alignment::center())
+                            .spacing(12.)
+                            .padding((12., 14.))
+                            .child(icon_badge(
+                                lucide::arrow_down_left(),
+                                36.,
+                                POSITIVE,
+                                POSITIVE.with_a(40),
+                            ))
                             .child(
-                                label()
-                                    .font_weight(FontWeight::BOLD)
-                                    .text(format!("Received {}", fmt::sats(total))),
-                            )
-                            .child(
-                                label()
-                                    .font_size(12.)
-                                    .color(colors.text_secondary)
-                                    .max_lines(1)
-                                    .text_overflow(TextOverflow::Ellipsis)
-                                    .text(detail),
+                                rect()
+                                    .width(Size::flex(1.))
+                                    .spacing(2.)
+                                    .child(
+                                        label()
+                                            .font_weight(FontWeight::BOLD)
+                                            .text(format!("Received {}", fmt::sats(total))),
+                                    )
+                                    .child(
+                                        label()
+                                            .font_size(12.)
+                                            .color(colors.text_secondary)
+                                            .max_lines(1)
+                                            .text_overflow(TextOverflow::Ellipsis)
+                                            .text(detail),
+                                    ),
                             ),
-                    ),
+                    )
+                    // How long the toast stays up, running out.
+                    .maybe(!still, |el| {
+                        el.child(
+                            rect()
+                                .width(Size::percent(drain * 100.))
+                                .height(Size::px(3.))
+                                .background(POSITIVE.with_a(200)),
+                        )
+                    }),
             )
-            .into_element()
     }
 }
 
@@ -451,9 +572,54 @@ struct Dock;
 
 impl Component for Dock {
     fn render(&self) -> impl IntoElement {
+        // Where the mark under the active tab sits, from the dock's top.
+        const MARK_TOP: f32 = 44.5;
+        const MARK_WIDTH: f32 = 16.;
         let colors = palette();
         let current = use_route::<Route>().tab();
         let scanning = current == Route::Pay;
+        let slot = DOCK_TABS
+            .iter()
+            .position(|tab| *tab == current)
+            .unwrap_or(0);
+        let still = use_still();
+
+        // The mark slides from tab to tab, and shrinks away under the scan button.
+        let mut width = use_state(|| 0f32);
+        let at = use_hook(|| Rc::new(Cell::new((slot as f32, 0f32))));
+        let mark = use_animation_with_dependencies(&slot, {
+            let at = at.clone();
+            move |conf, &slot| {
+                conf.on_creation(OnCreation::Finish);
+                conf.on_change(OnChange::Rerun);
+                let (x, w) = at.get();
+                let target = if DOCK_TABS[slot] == Route::Pay {
+                    0.
+                } else {
+                    MARK_WIDTH
+                };
+                (
+                    AnimNum::new(x, slot as f32)
+                        .time(time(still, 300))
+                        .ease(Ease::Out)
+                        .function(Function::Cubic),
+                    AnimNum::new(w, target)
+                        .time(time(still, 300))
+                        .ease(Ease::Out)
+                        .function(Function::Cubic),
+                )
+            }
+        });
+        let (x, mark_width) = mark.get().value();
+        at.set((x, mark_width));
+        // The scan button breathes twice as the wallet shows, to say it is there.
+        let breath = use_animation_with_dependencies(&(current == Route::Wallet), move |conf, &home| {
+            conf.on_creation(if home { start(still) } else { OnCreation::Finish });
+            conf.on_change(if home { OnChange::Rerun } else { OnChange::Finish });
+            AnimNum::new(0., 1.).time(time(still, 2600))
+        });
+        let glow = (1. - (breath.get().value() * 4. * PI).cos()) / 2.;
+
         let tab = |route: Route, glyph: fn() -> Bytes| {
             let active = current == route;
             rect()
@@ -472,15 +638,12 @@ impl Component for Dock {
                         colors.text_secondary
                     },
                 ))
-                .child(
-                    rect()
-                        .width(Size::px(if active { 16. } else { 0. }))
-                        .height(Size::px(3.))
-                        .corner_radius(2.)
-                        .background(ACCENT),
-                )
+                // Room for the mark, which slides over all of them.
+                .child(rect().height(Size::px(3.)))
                 .into_element()
         };
+        let slot_width = (width() - 12.) / DOCK_TABS.len() as f32;
+        let scan_color = if scanning { ACCENT } else { colors.primary };
         rect()
             .key("nav")
             .width(Size::fill())
@@ -502,6 +665,23 @@ impl Component for Dock {
                             .alignment(BorderAlignment::Inner),
                     )
                     .shadow(float_shadow())
+                    .on_sized(move |e: Event<SizedEventData>| {
+                        width.set_if_modified(e.area.width())
+                    })
+                    .maybe(width() > 0., |el| {
+                        el.child(
+                            rect()
+                                .position(
+                                    Position::new_absolute()
+                                        .top(MARK_TOP)
+                                        .left(slot_width * (x + 0.5) - mark_width / 2.),
+                                )
+                                .width(Size::px(mark_width))
+                                .height(Size::px(3.))
+                                .corner_radius(2.)
+                                .background(ACCENT),
+                        )
+                    })
                     .child(tab(Route::Wallet, lucide::wallet))
                     .child(tab(Route::Transactions, lucide::list))
                     .child(
@@ -511,10 +691,14 @@ impl Component for Dock {
                                 .height(Size::px(54.))
                                 .corner_radius(27.)
                                 .center()
-                                .background(if scanning { ACCENT } else { colors.primary })
-                                .shadow(Shadow::new().y(4.).blur(14.).color(
-                                    (if scanning { ACCENT } else { colors.primary }).with_a(90),
-                                ))
+                                .background(scan_color)
+                                .shadow(
+                                    Shadow::new()
+                                        .y(4.)
+                                        .blur(14. + 10. * glow)
+                                        .spread(5. * glow)
+                                        .color(scan_color.with_af32(0.35 + 0.3 * glow)),
+                                )
                                 .cursor(CursorIcon::Pointer)
                                 .on_press(|_| go(Route::Pay))
                                 .child(icon(lucide::scan_line(), 26., Color::WHITE)),
@@ -525,6 +709,15 @@ impl Component for Dock {
             )
     }
 }
+
+/// The tabs of the dock, in order.
+const DOCK_TABS: [Route; 5] = [
+    Route::Wallet,
+    Route::Transactions,
+    Route::Pay,
+    Route::Receive,
+    Route::Settings,
+];
 
 #[derive(PartialEq)]
 struct SideTab {

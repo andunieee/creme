@@ -7,6 +7,7 @@ use crate::{
         store::{CassisDirection, RouteHop},
     },
     fmt,
+    motion::Mood,
     screens::LockedPills,
     state::{FlowRequest, PendingFlow, SelectedTx},
     ui::*,
@@ -37,8 +38,19 @@ impl Component for TransactionScreen {
             }
         });
 
+        // A payment seen waiting here that goes through closes its ring.
+        let mut saw_waiting = use_state(|| false);
+        if let FutureState::Fulfilled(Ok(detail)) = &*detail.state().read()
+            && matches!(detail.view.status, TxStatus::Pending | TxStatus::LikelyFailed)
+            && !*saw_waiting.peek()
+        {
+            saw_waiting.set(true);
+        }
+
         let body: Element = match &*detail.state().read() {
-            FutureState::Fulfilled(Ok(detail)) => details(detail, pending_flow).into_element(),
+            FutureState::Fulfilled(Ok(detail)) => {
+                details(detail, pending_flow, *saw_waiting.peek()).into_element()
+            }
             FutureState::Fulfilled(Err(error)) => notice(error.clone(), NEGATIVE).into_element(),
             _ => loading().into_element(),
         };
@@ -57,8 +69,13 @@ impl Component for TransactionScreen {
     }
 }
 
-/// `pending_flow` takes the order the payment was made in, to reopen it.
-fn details(detail: &TxDetail, mut pending_flow: State<Option<FlowRequest>>) -> Rect {
+/// `pending_flow` takes the order the payment was made in, to reopen it. `saw_waiting` when the
+/// payment was waiting while this screen showed it.
+fn details(
+    detail: &TxDetail,
+    mut pending_flow: State<Option<FlowRequest>>,
+    saw_waiting: bool,
+) -> Rect {
     let colors = palette();
     let tx = &detail.view;
     let (glyph, tint) = tx_look(tx.kind, tx.status);
@@ -99,6 +116,7 @@ fn details(detail: &TxDetail, mut pending_flow: State<Option<FlowRequest>>) -> R
             Some(status_hero(
                 lucide::circle_alert(),
                 NEGATIVE,
+                Mood::Failed,
                 if received {
                     "Payment not received"
                 } else {
@@ -121,6 +139,7 @@ fn details(detail: &TxDetail, mut pending_flow: State<Option<FlowRequest>>) -> R
             Some(status_hero(
                 lucide::circle_alert(),
                 PENDING,
+                Mood::Faded,
                 "Payment likely failed",
                 detail_text,
             ))
@@ -139,8 +158,25 @@ fn details(detail: &TxDetail, mut pending_flow: State<Option<FlowRequest>>) -> R
                 ),
                 CassisDirection::Sent => ("Waiting for the payee", None),
             };
-            Some(status_hero(lucide::clock(), PENDING, title, detail_text))
+            Some(status_hero(
+                lucide::clock(),
+                PENDING,
+                Mood::Waiting,
+                title,
+                detail_text,
+            ))
         }
+        (TxStatus::Done, _) if saw_waiting => Some(status_hero(
+            lucide::circle_check(),
+            POSITIVE,
+            Mood::Done,
+            match (tx.kind.incoming(), tx.kind.cassis()) {
+                (_, false) => "Confirmed",
+                (true, true) => "Payment received",
+                (false, true) => "Payment sent",
+            },
+            None,
+        )),
         _ => None,
     };
 
@@ -308,15 +344,13 @@ fn details(detail: &TxDetail, mut pending_flow: State<Option<FlowRequest>>) -> R
                 ]))
                 .maybe_child(uri.map(|uri| {
                     let id = session.id.0.clone();
-                    wide_button("Open order")
-                        .outline()
-                        .on_press(move |_| {
-                            pending_flow.set(Some(FlowRequest {
-                                uri: uri.clone(),
-                                session: Some(id.clone()),
-                            }));
-                            let _ = RouterContext::get().push(Route::Order);
-                        })
+                    wide_button("Open order").outline().on_press(move |_| {
+                        pending_flow.set(Some(FlowRequest {
+                            uri: uri.clone(),
+                            session: Some(id.clone()),
+                        }));
+                        let _ = RouterContext::get().push(Route::Order);
+                    })
                 }))
         }))
 }

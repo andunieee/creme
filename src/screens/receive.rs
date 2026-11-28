@@ -190,10 +190,9 @@ impl Component for CassisReceive {
                     (None, Some(Amount::Fiat(..)), FutureState::Fulfilled(Some(Err(e)))) => {
                         Some((format!("Exchange rate unavailable: {e}"), NEGATIVE))
                     }
-                    (None, Some(Amount::Fiat(..)), _) => Some((
-                        "Fetching exchange rate…".to_owned(),
-                        colors.text_secondary,
-                    )),
+                    (None, Some(Amount::Fiat(..)), _) => {
+                        Some(("Fetching exchange rate…".to_owned(), colors.text_secondary))
+                    }
                     _ => None,
                 };
                 rect()
@@ -240,7 +239,8 @@ impl Component for CassisReceive {
                             .background(colors.surface_secondary)
                             .corner_radius(16.)
                             .padding((4., 14.))
-                            .maybe_child(payer_chooses().then(|| option_row(
+                            .maybe_child(payer_chooses().then(|| {
+                                option_row(
                                     "Include identity",
                                     (!has_identity).then_some("Set a name or picture in Settings"),
                                     Switch::new(WritableSetter::new(
@@ -249,19 +249,24 @@ impl Component for CassisReceive {
                                     ))
                                     .enabled(has_identity)
                                     .cursor(CursorIcon::Pointer),
-                                )))
-                            .maybe_child((payer_chooses() && has_identity && with_identity()).then(|| {
-                                identity_sample(&identity.name, identity.picture_bytes())
+                                )
                             }))
+                            .maybe_child(
+                                (payer_chooses() && has_identity && with_identity()).then(|| {
+                                    identity_sample(&identity.name, identity.picture_bytes())
+                                }),
+                            )
                             .maybe_child(payer_chooses().then(divider))
-                            .maybe_child(payer_chooses().then(|| option_row(
-                                "Let the payer leave a note",
-                                None,
-                                Switch::new(WritableSetter::new(with_note(), move |on| {
-                                    with_note.set(on)
-                                }))
-                                .cursor(CursorIcon::Pointer),
-                            )))
+                            .maybe_child(payer_chooses().then(|| {
+                                option_row(
+                                    "Let the payer leave a note",
+                                    None,
+                                    Switch::new(WritableSetter::new(with_note(), move |on| {
+                                        with_note.set(on)
+                                    }))
+                                    .cursor(CursorIcon::Pointer),
+                                )
+                            }))
                             .maybe_child(payer_chooses().then(divider))
                             .child(option_row(
                                 "Allow reuse",

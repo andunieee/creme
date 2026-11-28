@@ -12,6 +12,7 @@ use crate::{
         store::{CassisStatus, CopSession as StoredSession, CopSessionId, hop_fees_msat, unix_now},
     },
     fmt,
+    motion::{HeroMark, Mood},
     screens::route_rows,
     state::{FlowRequest, PendingFlow, SelectedTx},
     ui::*,
@@ -560,12 +561,11 @@ impl Component for PayCard {
                 .width(Size::fill())
                 .spacing(14.)
                 .center()
-                .child(icon_badge(
-                    lucide::circle_check(),
-                    72.,
-                    POSITIVE,
-                    POSITIVE.with_a(40),
-                ))
+                .child(HeroMark {
+                    glyph: lucide::circle_check(),
+                    color: POSITIVE,
+                    mood: Mood::Done,
+                })
                 .child(
                     label()
                         .font_size(22.)
@@ -624,6 +624,7 @@ impl Component for PayCard {
             Some(status_hero(
                 lucide::loader(),
                 PENDING,
+                Mood::Waiting,
                 "Payment pending",
                 Some("Paying invoice… You can safely close this sheet.".to_owned()),
             ))
@@ -632,6 +633,7 @@ impl Component for PayCard {
                 status_hero(
                     lucide::circle_alert(),
                     NEGATIVE,
+                    Mood::Failed,
                     "Payment failed",
                     Some(error),
                 )

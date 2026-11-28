@@ -9,18 +9,26 @@ A [Liquid](https://liquid.net) wallet for desktop and Android, built with [Freya
 - **Send**: L-BTC straight to an address, an amount or everything, with the fee shown before signing.
 - **Receive**: a `cop://` link, as a QR code, to the wallet's own payment portal (a COP server it runs while it is open) that hands payers a Cassis invoice on Liquid, either for a set amount or for what the payer chooses; or a plain confidential Liquid address.
 - **Activity**: chain transactions and Cassis payments, each by the icon of the service it was paid in (a merchant's logo, a friend's picture) when it gave one. The lockups, claims and refunds a Cassis payment made show inside it, with its route and the order it was paid in.
-- One recovery phrase covers everything: the Liquid wallet (BIP84 under coin type 1776, SLIP-77 blinding) and the Cassis node's keys derive from it.
-- **One network per build**: a binary is compiled for Liquid testnet or mainnet, never switched from inside the app. Each network gets its own data directory, so both builds can live on one machine or phone.
+- **One recovery phrase** covers everything: the Liquid wallet (BIP84 under coin type 1776, SLIP-77 blinding) and the Cassis node's keys derive from it.
+- **One network per app**: separate mainnet and testnet builds, each with its own data and recovery phrase, so both can live side by side on the same machine or phone.
 
 <p align="center">
-  <img src="docs/screenshots/wallet-mobile.png" alt="The wallet screen, with the services" width="240">
-  <img src="docs/screenshots/receive-mobile.png" alt="The receive screen, making a Cassis link for 10 USD on the keypad" width="240">
-  <img src="docs/screenshots/order-mobile.png" alt="A pizza order page sent by a merchant" width="240">
+  <img src="docs/screenshots/wallet-mobile.png" alt="The wallet screen on mobile, showing balance, services and recent payments" width="240">
+  <img src="docs/screenshots/receive-mobile.png" alt="The receive screen on mobile, making a Cassis link for 10 USD on the keypad" width="240">
+  <img src="docs/screenshots/order-mobile.png" alt="A pizza order page streamed by a merchant on mobile" width="240">
 </p>
 
-<p align="center"><img src="docs/screenshots/receive-desktop.png" alt="The receive screen making a Cassis link on desktop" width="760"></p>
+<p align="center">
+  <img src="docs/screenshots/wallet-desktop.png" alt="The wallet screen on desktop" width="760">
+</p>
 
-The screenshots are drawn from made-up data by `src/shots/`: `cargo test --lib readme_screenshots -- --ignored` draws them again.
+<p align="center">
+  <img src="docs/screenshots/receive-desktop.png" alt="The receive screen making a Cassis link on desktop" width="760">
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/order-desktop.png" alt="A pizza order page streamed by a merchant on desktop" width="760">
+</p>
 
 ## Install
 
@@ -98,95 +106,8 @@ curl -fL "$(curl -s https://api.github.com/repos/andunieee/creme/releases/latest
 ```
 </details>
 
-## Network builds
+## How Cassis payments work
 
-The network is a compile-time Cargo feature, not a setting:
+There is one wallet. The Cassis node uses the Liquid wallet directly to fund and receive on Liquid: paying locks an HTLC from the wallet's own coins, and being paid claims the HTLC straight into it. An invoice on another network is paid over a Cassis route from Liquid.
 
-```sh
-cargo run                                          # Liquid testnet (default)
-cargo run --no-default-features --features mainnet # Liquid mainnet
-```
-
-`cargo build`, the APK and every release package take the same feature flags. Settings only displays the network and the servers it talks to, which are fixed per network:
-
-| | Mainnet | Testnet |
-| --- | --- | --- |
-| Sync ([waterfalls](https://github.com/RCasatta/waterfalls)) | `waterfalls.liquidwebwallet.org/liquid/api` | `waterfalls.liquidwebwallet.org/liquidtestnet/api` |
-| Chain data (esplora) | `blockstream.info/liquid/api` | `liquid.network/liquidtestnet/api` |
-| Default nostr relays | `nostr.wine` | `relay.primal.net`, `relay.ditto.pub`, `nos.lol`, `relay.damus.io` |
-
-The relays Cassis routes are read from can be changed in Settings; "Defaults" brings back the ones above.
-
-## How Cassis payments work here
-
-There is one wallet. The Cassis node (`cassis-wallet`'s `Node`) is given the LWK wallet as its funder and receiver on `liquid`: paying locks an HTLC from the wallet's own coins, and being paid claims the HTLC straight into it. The HTLCs are `cassis-liquid`'s (`HtlcSpec`: P2WSH, explicit L-BTC, non-RBF lockups, 0-conf coverage checked on mainnet), and the claim key sits at the same path, so routers and payees running the `cassis-liquid` adapter see what they expect. An invoice on another network is paid over a route from Liquid.
-
-Invoices the wallet issues are kept nowhere: what a payment needs comes back in the invoice's metadata, whose HMAC under a key of the wallet's is the preimage (see `src/engine/invoice.rs`).
-
-## Layout
-
-```
-src/
-  engine/          the wallet without a UI
-    liquid.rs        LWK wallet: sync, coins, sends, and the HTLC funder/receiver of the node
-    cassis.rs        pay an invoice, answer an invoicerequest, settle the records
-    invoice.rs       stateless invoices and the preimage releaser
-    portal.rs        the COP server the receive links point to
-    coins.rs         balance, coins and locked HTLCs, as the screens show them
-    transactions.rs  the activity lists
-    uri.rs           Liquid addresses and payment links
-    store.rs         orangedb: Cassis payments, their chain transactions, COP sessions, settings
-  app.rs           theme, routes, the dock (or sidebar on wide windows)
-  screens/         wallet, coins, send, pay (scan), order, receive, transactions, transaction, settings
-  ui.rs            shared widgets and the palette
-  shots/           the README screenshots, drawn headless from made-up data
-assets/logo.svg    the logo
-android/           Gradle project that wraps the Rust cdylib
-packaging/         icons and the Linux/Windows/macOS packages
-```
-
-## Desktop
-
-```sh
-just desktop           # Liquid testnet
-just desktop-mainnet   # Liquid mainnet
-```
-
-Data lives in `$CREME_HOME`, else `$XDG_DATA_HOME/creme`, else `~/.local/share/creme`; testnet in a `testnet` folder under it, with its own recovery phrase. Back up `cassis/config.toml`, or write down the recovery phrase in Settings.
-
-## Android
-
-Requirements: Android SDK with API 36, NDK r26, `cargo-ndk`, and the `aarch64-linux-android` / `x86_64-linux-android` Rust targets.
-
-```sh
-just android            # testnet, installed on every connected adb device
-just android mainnet
-just apk mainnet        # a release APK in android/app/build/outputs/apk/release
-```
-
-Gradle runs `cargo ndk ... build --lib --release` from the repo root before packaging. `-Pnetwork=mainnet` selects the network; the default is `testnet`, whose app id is `dev.creme.wallet.testnet`. `-PrustAbis=arm64-v8a,x86_64` also builds the emulator's ABI.
-
-Local builds are signed with `~/android-release/signing.properties` when it exists, or `android/keystore.properties` if that one is preferred. Both `debug` and `release` are signed with it, so a local debug APK can update a release one. Without a keystore the debug key is used.
-
-## Publishing
-
-Pushing a `v*` tag runs [`.github/workflows/release.yml`](.github/workflows/release.yml), which builds every Linux, Windows, macOS and Android package for both networks and creates the GitHub release. The tag must match the `version` in `Cargo.toml`. Crème's sibling path dependencies (`cassis`, `hypereffect`, `freya-hypereffect`, `freya-cop`) are checked out on their default branches next to it, so push them first.
-
-The Android jobs use the same release keystore as local builds. Add these repository secrets:
-
-| Secret | What it is |
-| --- | --- |
-| `ANDROID_KEYSTORE_BASE64` | `base64 -w0 ~/android-release/release.jks` |
-| `ANDROID_KEYSTORE_PASSWORD` | the keystore password |
-| `ANDROID_KEY_ALIAS` | the key alias |
-| `ANDROID_KEY_PASSWORD` | the key password |
-
-Without them the APKs are signed with the runner's debug key.
-
-## Tests
-
-```sh
-cargo test
-# against the public Liquid testnet:
-cargo test --lib -- --ignored --nocapture engine_smoke
-```
+Invoices the wallet issues are stateless and stored nowhere: what a payment needs comes back in the invoice's metadata, whose HMAC under a key of the wallet's is the preimage.

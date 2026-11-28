@@ -798,11 +798,10 @@ fn page(ask: &Ask, status: &Status) -> vtree::Node {
                 .bind("pay.amount"),
         )
         .children(ask.currency.map(|_| text("sats").text(cel(IN_SATS))))
-        .children(ask.note.then(|| {
-            input("note")
-                .label("Note (optional)")
-                .bind("pay.note")
-        }))
+        .children(
+            ask.note
+                .then(|| input("note").label("Note (optional)").bind("pay.note")),
+        )
         .children(status)
         .child(
             button("continue")
