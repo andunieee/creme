@@ -119,7 +119,8 @@ const WAVE_STEPS: u8 = 22;
 const LEVEL_STEPS: u8 = 28;
 
 const LOGO_TEXT: &str = include_str!("../assets/logo.svg");
-const LIQUEUR: &str = r##"<path d="M20 64 q11 -7 22 0 t22 0 t22 0 t22 0 V130 H20 z" fill="#6B1E5C"/>"##;
+const LIQUEUR: &str =
+    r##"<path d="M20 64 q11 -7 22 0 t22 0 t22 0 t22 0 V130 H20 z" fill="#6B1E5C"/>"##;
 const SURFACE: &str = r##"<path d="M20 64 q11 -7 22 0 t22 0 t22 0 t22 0" fill="none" stroke="#7EE8DA" stroke-width="4" stroke-linecap="round"/>"##;
 /// Eight crests of the wave: enough to cover the bottle wherever it is shifted to.
 const WAVE: &str = "q11 -7 22 0 t22 0 t22 0 t22 0 t22 0 t22 0 t22 0 t22 0";
@@ -306,13 +307,11 @@ impl Component for HeroMark {
                             .height(Size::px(RING)),
                     ),
             )
-            .child(
-                rect().scale(scale).opacity(opacity).child(icon_badge(
-                    self.glyph.clone(),
-                    MARK,
-                    self.color,
-                    self.color.with_a(40),
-                )),
-            )
+            .child(rect().scale(scale).opacity(opacity).child(icon_badge(
+                self.glyph.clone(),
+                MARK,
+                self.color,
+                self.color.with_a(40),
+            )))
     }
 }

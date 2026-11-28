@@ -41,7 +41,10 @@ impl Component for TransactionScreen {
         // A payment seen waiting here that goes through closes its ring.
         let mut saw_waiting = use_state(|| false);
         if let FutureState::Fulfilled(Ok(detail)) = &*detail.state().read()
-            && matches!(detail.view.status, TxStatus::Pending | TxStatus::LikelyFailed)
+            && matches!(
+                detail.view.status,
+                TxStatus::Pending | TxStatus::LikelyFailed
+            )
             && !*saw_waiting.peek()
         {
             saw_waiting.set(true);

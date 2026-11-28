@@ -15,7 +15,13 @@ use crate::{
 };
 
 /// A pill: a mark, the amount, then `note` smaller. `open` marks the one whose details show.
-fn coin_pill(mark: impl Into<Element>, text: String, note: Option<String>, open: bool, tint: Color) -> Rect {
+fn coin_pill(
+    mark: impl Into<Element>,
+    text: String,
+    note: Option<String>,
+    open: bool,
+    tint: Color,
+) -> Rect {
     let colors = palette();
     rect()
         .horizontal()

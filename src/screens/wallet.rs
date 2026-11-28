@@ -253,7 +253,8 @@ impl Component for BalanceCard {
             )
             // Money coming in ripples out from the drop.
             .maybe(to > from && t < 1., |el| {
-                el.child(ripple(span(t, 0., 1.))).child(ripple(span(t, 0.18, 1.)))
+                el.child(ripple(span(t, 0., 1.)))
+                    .child(ripple(span(t, 0.18, 1.)))
             })
             .child(
                 rect()

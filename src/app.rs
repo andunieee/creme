@@ -613,11 +613,20 @@ impl Component for Dock {
         let (x, mark_width) = mark.get().value();
         at.set((x, mark_width));
         // The scan button breathes twice as the wallet shows, to say it is there.
-        let breath = use_animation_with_dependencies(&(current == Route::Wallet), move |conf, &home| {
-            conf.on_creation(if home { start(still) } else { OnCreation::Finish });
-            conf.on_change(if home { OnChange::Rerun } else { OnChange::Finish });
-            AnimNum::new(0., 1.).time(time(still, 2600))
-        });
+        let breath =
+            use_animation_with_dependencies(&(current == Route::Wallet), move |conf, &home| {
+                conf.on_creation(if home {
+                    start(still)
+                } else {
+                    OnCreation::Finish
+                });
+                conf.on_change(if home {
+                    OnChange::Rerun
+                } else {
+                    OnChange::Finish
+                });
+                AnimNum::new(0., 1.).time(time(still, 2600))
+            });
         let glow = (1. - (breath.get().value() * 4. * PI).cos()) / 2.;
 
         let tab = |route: Route, glyph: fn() -> Bytes| {
@@ -665,9 +674,7 @@ impl Component for Dock {
                             .alignment(BorderAlignment::Inner),
                     )
                     .shadow(float_shadow())
-                    .on_sized(move |e: Event<SizedEventData>| {
-                        width.set_if_modified(e.area.width())
-                    })
+                    .on_sized(move |e: Event<SizedEventData>| width.set_if_modified(e.area.width()))
                     .maybe(width() > 0., |el| {
                         el.child(
                             rect()

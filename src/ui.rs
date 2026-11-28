@@ -665,9 +665,7 @@ impl<T: Clone + PartialEq + 'static> Component for Segmented<T> {
                     rect()
                         .position(
                             // From inside the padding, as absolute children are.
-                            Position::new_absolute()
-                                .top(0.)
-                                .left(x * (slot + PAD)),
+                            Position::new_absolute().top(0.).left(x * (slot + PAD)),
                         )
                         .width(Size::px(slot))
                         .height(Size::px(height - PAD * 2.))
@@ -796,29 +794,33 @@ impl Component for AmountKeypad {
                     .padding((8., 0.))
                     .center()
                     .spacing(12.)
-                    .child(typed_amount(nudge, refuse, if all_on {
-                        label()
-                            .font_size(40.)
-                            .font_weight(FontWeight::EXTRA_BOLD)
-                            .color(colors.text_primary)
-                            .text("Send all")
-                            .into_element()
-                    } else {
-                        let color = if value == 0 {
-                            colors.text_placeholder
+                    .child(typed_amount(
+                        nudge,
+                        refuse,
+                        if all_on {
+                            label()
+                                .font_size(40.)
+                                .font_weight(FontWeight::EXTRA_BOLD)
+                                .color(colors.text_primary)
+                                .text("Send all")
+                                .into_element()
                         } else {
-                            colors.text_primary
-                        };
-                        with_unit(
-                            fmt::group_thousands(value),
-                            "sat",
-                            44.,
-                            color,
-                            color.with_a(170),
-                            self.in_fiat,
-                        )
-                        .into_element()
-                    }))
+                            let color = if value == 0 {
+                                colors.text_placeholder
+                            } else {
+                                colors.text_primary
+                            };
+                            with_unit(
+                                fmt::group_thousands(value),
+                                "sat",
+                                44.,
+                                color,
+                                color.with_a(170),
+                                self.in_fiat,
+                            )
+                            .into_element()
+                        },
+                    ))
                     .child(
                         rect()
                             .horizontal()
