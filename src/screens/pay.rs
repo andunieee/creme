@@ -27,9 +27,10 @@ impl Component for PayScreen {
 
         let open = {
             let engine = engine.clone();
-            move |raw: String| {
+            move |raw: String, from_scan: bool| {
                 let text = raw.trim().to_owned();
                 if text.is_empty() || busy() {
+                    rescan(from_scan);
                     return;
                 }
                 message.set(None);
@@ -41,7 +42,11 @@ impl Component for PayScreen {
                         let _ = RouterContext::get().push(Route::Send);
                         return;
                     }
-                    Some(Err(e)) => return message.set(Some(e)),
+                    Some(Err(e)) => {
+                        message.set(Some(e));
+                        rescan(from_scan);
+                        return;
+                    }
                     None => {}
                 }
                 busy.set(true);
@@ -58,7 +63,10 @@ impl Component for PayScreen {
                                 input.set(String::new());
                                 sheet.set(Some(Sheet::Pay { offer }));
                             }
-                            Err(e) => message.set(Some(e)),
+                            Err(e) => {
+                                message.set(Some(e));
+                                rescan(from_scan);
+                            }
                         }
                         busy.set(false);
                     });
@@ -75,7 +83,10 @@ impl Component for PayScreen {
                                 input.set(String::new());
                                 let _ = RouterContext::get().push(Route::Order);
                             }
-                            Err(e) => message.set(Some(e)),
+                            Err(e) => {
+                                message.set(Some(e));
+                                rescan(from_scan);
+                            }
                         }
                         busy.set(false);
                     });
@@ -83,18 +94,21 @@ impl Component for PayScreen {
             }
         };
 
-        let live = use_state(|| false);
-
         #[cfg(target_os = "android")]
         {
             let mut scan = crate::scanner::use_scan_result();
-            let (mut open, mut live) = (open.clone(), live);
+            let mut open = open.clone();
             use_side_effect(move || {
                 let scanned = scan.read().clone();
                 if let Some(contents) = scanned {
                     scan.set(None);
-                    live.set(false);
-                    open(contents);
+                    open(contents, true);
+                }
+            });
+            // A scanned invoice opens a sheet: scan again once it is closed.
+            use_side_effect(move || {
+                if sheet.read().is_none() {
+                    crate::scanner::resume();
                 }
             });
         }
@@ -185,11 +199,7 @@ impl Component for PayScreen {
                             .padding(5.)
                             .corner_radius(33.)
                             .background(colors.primary)
-                            .child(Viewfinder {
-                                size: VIEWFINDER,
-                                live: live(),
-                                toggle: Some(live),
-                            }),
+                            .child(Viewfinder { size: VIEWFINDER }),
                     )
                     .child(
                         rect()
@@ -204,7 +214,7 @@ impl Component for PayScreen {
                                     .placeholder("Address, invoice, or order link")
                                     .on_submit({
                                         let mut open = open.clone();
-                                        move |text: String| open(text)
+                                        move |text: String| open(text, false)
                                     }),
                             )
                             .child(
@@ -218,7 +228,7 @@ impl Component for PayScreen {
                                         move |_| {
                                             if let Ok(text) = Clipboard::get() {
                                                 input.set(text.trim().to_owned());
-                                                open(text);
+                                                open(text, false);
                                             }
                                         }
                                     })
@@ -231,7 +241,7 @@ impl Component for PayScreen {
                             .enabled(!input.read().trim().is_empty() && !busy())
                             .on_press({
                                 let mut open = open.clone();
-                                move |_| open(input.read().clone())
+                                move |_| open(input.read().clone(), false)
                             }),
                     )
                     .maybe_child(message.read().clone().map(|e| notice(e, NEGATIVE)))
@@ -253,5 +263,13 @@ impl Component for PayScreen {
                 // Only a page offers money.
                 Sheet::Receive { .. } => rect(),
             }))
+    }
+}
+
+/// Starts the scanner again when a scanned code did not open anything.
+fn rescan(from_scan: bool) {
+    if from_scan {
+        #[cfg(target_os = "android")]
+        crate::scanner::resume();
     }
 }
