@@ -168,7 +168,8 @@ pub struct Bottle {
 
 impl Component for Bottle {
     fn render(&self) -> impl IntoElement {
-        if self.busy && !use_still() {
+        let still = use_still();
+        if self.busy && !still {
             WavingBottle { size: self.size }.into_element()
         } else {
             logo(self.size).into_element()
