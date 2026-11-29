@@ -1240,20 +1240,27 @@ impl Component for TxRow {
                         },
                     ))
                     .child(
+                        // Wraps, so on narrow screens the pill goes under the kind and time
+                        // instead of crowding the amount.
                         rect()
                             .horizontal()
+                            .width(Size::fill())
+                            .content(Content::wrap_spacing(4.))
                             .spacing(6.)
-                            .cross_align(Alignment::center())
                             .child(
-                                label()
-                                    .font_size(12.)
-                                    .color(colors.text_secondary)
-                                    .max_lines(1)
-                                    .text(format!(
-                                        "{} · {}",
-                                        tx.kind.label(),
-                                        fmt::relative(tx.at)
-                                    )),
+                                // Padded like the pill, so the two line up without alignment,
+                                // which wrapping content does not do.
+                                rect().padding((3., 0.)).child(
+                                    label()
+                                        .font_size(12.)
+                                        .color(colors.text_secondary)
+                                        .max_lines(1)
+                                        .text(format!(
+                                            "{} · {}",
+                                            tx.kind.label(),
+                                            fmt::relative(tx.at)
+                                        )),
+                                ),
                             )
                             .maybe_child(tx_status_pill(tx.status)),
                     ),
