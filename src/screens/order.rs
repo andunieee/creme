@@ -766,7 +766,7 @@ impl Component for PayCard {
                             }),
                     ),
             )
-            .child(
+            .child(action_rows(vec![
                 wide_button(if busy() {
                     "Paying…"
                 } else if failed {
@@ -775,20 +775,15 @@ impl Component for PayCard {
                     "Pay"
                 })
                 .filled()
-                .enabled(
-                    offer.enough
-                        && !busy()
-                        && !locked
-                        // The direct route comes at once; until then there is nothing to pay over.
-                        && (!offer.direct || chosen.read().is_some()),
-                )
-                .on_press(pay),
-            )
-            .child(
+                // With no route to pay over there is nothing to pay or retry.
+                .enabled(offer.enough && !busy() && !locked && chosen.read().is_some())
+                .on_press(pay)
+                .into_element(),
                 wide_button(if busy() { "Close" } else { "Cancel" })
                     .flat()
-                    .on_press(move |_| state.set(None)),
-            )
+                    .on_press(move |_| state.set(None))
+                    .into_element(),
+            ]))
             .into_element()
     }
 }
