@@ -1229,6 +1229,16 @@ impl Component for TxRow {
                             .text_overflow(TextOverflow::Ellipsis)
                             .text(tx.description.clone()),
                     )
+                    .maybe_child(tx.payer_note.as_ref().filter(|note| !note.is_empty()).map(
+                        |note| {
+                            label()
+                                .font_size(13.)
+                                .color(colors.text_secondary)
+                                .max_lines(1)
+                                .text_overflow(TextOverflow::Ellipsis)
+                                .text(format!("“{note}”"))
+                        },
+                    ))
                     .child(
                         rect()
                             .horizontal()
