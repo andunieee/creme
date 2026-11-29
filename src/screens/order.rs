@@ -8,7 +8,7 @@ use futures::future::{Either, select};
 use crate::{
     app::Route,
     engine::{
-        Engine, PaidInvoice, PaymentNotes, PaymentOffer, RouteOption,
+        Engine, PaidInvoice, PaymentNotes, PaymentOffer, RouteOption, Routes,
         store::{CassisStatus, CopSession as StoredSession, CopSessionId, hop_fees_msat, unix_now},
     },
     fmt,
@@ -539,8 +539,30 @@ impl Component for PayCard {
         let colors = palette();
         let mut busy = use_state(|| false);
         let mut outcome = use_state(|| None::<Result<PaidInvoice, String>>);
-        // The route to pay over, picked among the others.
+        // The ways to pay the invoice, the ones found so far, and the one to pay over: the direct
+        // one, when there is one, until it fails and the others are offered.
+        let routes = use_state({
+            let (engine, offer) = (engine.clone(), self.offer.clone());
+            move || engine.routes(&offer)
+        });
+        let mut options = use_state(Vec::<RouteOption>::new);
         let mut chosen = use_state(|| None::<RouteOption>);
+        // The routes attempts went over.
+        let mut tried = use_state(Vec::<RouteOption>::new);
+        use_future({
+            let (engine, offer) = (engine.clone(), self.offer.clone());
+            move || {
+                let (engine, offer) = (engine.clone(), offer.clone());
+                async move {
+                    if offer.direct
+                        && let Ok(direct) = engine.more_routes(&routes.peek(), &offer, 1).await
+                    {
+                        chosen.set(direct.first().cloned());
+                        options.set(direct);
+                    }
+                }
+            }
+        });
         // A label of the payer's own for the payment, kept in the history.
         let note = use_state(String::new);
         let mut show_invoice = use_state(|| false);
@@ -578,9 +600,9 @@ impl Component for PayCard {
                         .color(colors.text_secondary)
                         .text(format!("Fees {}", fmt::sats(paid.fee_sat)))
                 }))
-                .maybe_child((!offer.direct).then(|| PaymentRoute {
+                .child(PaymentRoute {
                     payment_hash: offer.payment_hash(),
-                }))
+                })
                 .child(
                     wide_button("Done")
                         .filled()
@@ -604,20 +626,15 @@ impl Component for PayCard {
                 outcome.set(None);
                 let (engine, offer, notes) = (engine.clone(), offer.clone(), notes);
                 let route = chosen.peek().clone();
+                tried.write().extend(route.clone());
+                let routes = routes.peek().clone();
                 // The sheet can be closed while it pays: the payment goes on, and the wallet
                 // shows how it went.
                 spawn_in_window(async move {
-                    let paid = engine.pay(&offer, notes, route).await;
+                    let paid = engine.pay(&offer, notes, &routes, route).await;
                     bump(refresh);
                     if let Some(mut busy) = busy.try_write() {
                         *busy = false;
-                    }
-                    // The routes to retry over are looked up again around the hop that failed,
-                    // so the one picked may not be among them.
-                    if paid.is_err()
-                        && let Some(mut chosen) = chosen.try_write()
-                    {
-                        *chosen = None;
                     }
                     if let Some(mut outcome) = outcome.try_write() {
                         *outcome = Some(paid);
@@ -655,9 +672,12 @@ impl Component for PayCard {
                 payment_hash: offer.payment_hash(),
             }))
             .maybe_child(
-                (failed && !locked && !offer.direct && !busy()).then(|| RouteChoice {
+                (failed && !locked && offer.routed && !busy()).then(|| RouteChoice {
                     offer: offer.clone(),
+                    routes: routes.read().clone(),
+                    options,
                     chosen,
+                    tried,
                     retry: true,
                 }),
             )
@@ -712,7 +732,10 @@ impl Component for PayCard {
             .maybe_child(show_invoice().then(|| invoice_details(&offer)))
             .maybe_child((!offer.direct && !failed && !busy()).then(|| RouteChoice {
                 offer: offer.clone(),
+                routes: routes.read().clone(),
+                options,
                 chosen,
+                tried,
                 retry: false,
             }))
             .child(
@@ -752,7 +775,13 @@ impl Component for PayCard {
                     "Pay"
                 })
                 .filled()
-                .enabled(offer.enough && !busy() && !locked)
+                .enabled(
+                    offer.enough
+                        && !busy()
+                        && !locked
+                        // The direct route comes at once; until then there is nothing to pay over.
+                        && (!offer.direct || chosen.read().is_some()),
+                )
                 .on_press(pay),
             )
             .child(
@@ -775,12 +804,20 @@ fn invoice_details(offer: &PaymentOffer) -> Rect {
     card(rows)
 }
 
+/// Routes the choice offers besides the direct one.
+const ROUTES_OFFERED: usize = 3;
+
 /// The routes an invoice can be paid over, to pick one from; after a failed attempt, the ones
-/// around the hops it failed at. The cheapest is picked to start with.
+/// around the hops it failed at, with more found for the ones gone. The best route not tried yet
+/// is picked to start with.
 #[derive(PartialEq)]
 struct RouteChoice {
     offer: PaymentOffer,
+    routes: Routes,
+    /// The routes found so far, best first.
+    options: State<Vec<RouteOption>>,
     chosen: State<Option<RouteOption>>,
+    tried: State<Vec<RouteOption>>,
     /// An earlier attempt failed.
     retry: bool,
 }
@@ -789,22 +826,43 @@ impl Component for RouteChoice {
     fn render(&self) -> impl IntoElement {
         let engine = use_engine();
         let colors = palette();
-        let mut chosen = self.chosen;
-        let mut found = use_state(|| None::<Result<Vec<RouteOption>, String>>);
+        let (mut options, mut chosen, tried) = (self.options, self.chosen, self.tried);
+        let mut searching = use_state(|| true);
+        let mut error = use_state(|| None::<String>);
         use_future({
-            let (engine, offer) = (engine.clone(), self.offer.clone());
+            let (engine, offer, routes) = (engine.clone(), self.offer.clone(), self.routes.clone());
             move || {
-                let (engine, offer) = (engine.clone(), offer.clone());
+                let (engine, offer, routes) = (engine.clone(), offer.clone(), routes.clone());
                 async move {
-                    let routes = engine.routes(&offer, 3).await;
-                    chosen.set(routes.as_ref().ok().and_then(|r| r.first().cloned()));
-                    found.set(Some(routes));
+                    // Routes over a hop an attempt just failed at are gone.
+                    let mut found = engine.around_failed_hops(&offer, options.peek().clone());
+                    let routed = found.iter().filter(|o| !o.hops.is_empty()).count();
+                    if routed < ROUTES_OFFERED {
+                        match engine
+                            .more_routes(&routes, &offer, ROUTES_OFFERED - routed)
+                            .await
+                        {
+                            Ok(more) => found.extend(more),
+                            Err(e) => error.set(Some(e)),
+                        }
+                    }
+                    let tried = tried.peek();
+                    chosen.set(
+                        found
+                            .iter()
+                            .find(|o| !tried.contains(o))
+                            .or(found.first())
+                            .cloned(),
+                    );
+                    options.set(found);
+                    searching.set(false);
                 }
             }
         });
 
-        let content: Element = match &*found.read() {
-            None => label()
+        let shown = options.read();
+        let content: Element = match (shown.as_slice(), &*error.read()) {
+            ([], _) if searching() => label()
                 .color(colors.text_secondary)
                 .text(if self.retry {
                     "Looking for other routes…"
@@ -812,7 +870,7 @@ impl Component for RouteChoice {
                     "Looking for routes…"
                 })
                 .into(),
-            Some(Err(error)) => label()
+            ([], Some(error)) => label()
                 .color(colors.text_secondary)
                 .text(if self.retry {
                     format!("No other route: {error}")
@@ -820,24 +878,30 @@ impl Component for RouteChoice {
                     format!("No route: {error}")
                 })
                 .into(),
-            Some(Ok(routes)) => {
+            (routes, _) => {
                 let mut list = rect().width(Size::fill()).spacing(4.);
                 for option in routes {
                     let selected = chosen.read().as_ref() == Some(option);
-                    let routers = option
-                        .hops
-                        .iter()
-                        .map(|hop| hop.router_name())
-                        .collect::<Vec<_>>()
-                        .join(" → ");
-                    let networks = option
-                        .hops
-                        .first()
-                        .map(|hop| fmt::network_name(&hop.from))
-                        .into_iter()
-                        .chain(option.hops.iter().map(|hop| fmt::network_name(&hop.to)))
-                        .collect::<Vec<_>>()
-                        .join(" → ");
+                    let (routers, networks) = if option.hops.is_empty() {
+                        ("Direct".to_owned(), "Within Liquid".to_owned())
+                    } else {
+                        (
+                            option
+                                .hops
+                                .iter()
+                                .map(|hop| hop.router_name())
+                                .collect::<Vec<_>>()
+                                .join(" → "),
+                            option
+                                .hops
+                                .first()
+                                .map(|hop| fmt::network_name(&hop.from))
+                                .into_iter()
+                                .chain(option.hops.iter().map(|hop| fmt::network_name(&hop.to)))
+                                .collect::<Vec<_>>()
+                                .join(" → "),
+                        )
+                    };
                     let pick = option.clone();
                     list = list.child(
                         rect()
@@ -881,6 +945,15 @@ impl Component for RouteChoice {
                 list.into()
             }
         };
+        // Only the direct route is listed so far: say how the search for the others goes.
+        let others = (!shown.is_empty() && shown.iter().all(|o| o.hops.is_empty()))
+            .then(|| match (searching(), &*error.read()) {
+                (true, _) => Some("Looking for other routes…".to_owned()),
+                (false, Some(error)) => Some(format!("No other route: {error}")),
+                (false, None) => None,
+            })
+            .flatten()
+            .map(|text| label().color(colors.text_secondary).text(text));
         rect()
             .width(Size::fill())
             .spacing(4.)
@@ -891,6 +964,7 @@ impl Component for RouteChoice {
                     .text("Route"),
             )
             .child(content)
+            .maybe_child(others)
     }
 }
 

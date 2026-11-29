@@ -14,7 +14,7 @@ use cassis_core::{
     routing::{HopId, RouteAnnouncement},
     sats_for_msat,
 };
-use cassis_wallet::node::PayRoute;
+use cassis_wallet::node::{PayRoute, RouteFinder};
 use serde_json::Value;
 
 use super::{
@@ -37,6 +37,8 @@ pub struct PaymentOffer {
     pub expires_at: u64,
     /// Whether it is paid straight on Liquid, rather than over a route.
     pub direct: bool,
+    /// Whether it is payable on other networks too, over a route.
+    pub routed: bool,
     pub balance_sat: u64,
     /// Whether the balance covers the invoice with room for fees.
     pub enough: bool,
@@ -115,6 +117,18 @@ impl PaymentOffer {
 impl PartialEq for PaymentOffer {
     fn eq(&self, other: &Self) -> bool {
         self.invoice.body.payment_hash == other.invoice.body.payment_hash
+    }
+}
+
+/// The ways to pay an invoice, best first, as the payment screen goes through them: the direct
+/// one when there is one, then routes over the other networks it accepts, around the hops
+/// attempts to pay it failed at. Cheap to clone.
+#[derive(Clone)]
+pub struct Routes(Arc<tokio::sync::Mutex<RouteFinder>>);
+
+impl PartialEq for Routes {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
     }
 }
 
@@ -272,71 +286,111 @@ impl Engine {
             description: invoice.body.description.clone(),
             expires_at: invoice.body.expires_at,
             direct: networks.contains(&self.chain().id.0),
+            routed: networks.iter().any(|n| *n != self.chain().id.0),
             balance_sat,
             enough: balance_sat >= amount_sat + fee_room(amount_sat),
             invoice,
         })
     }
 
-    /// Up to `n` routes to pay `offer` over, cheapest first, around the hops earlier attempts to
-    /// pay it failed at.
-    pub async fn routes(&self, offer: &PaymentOffer, n: usize) -> Result<Vec<RouteOption>, String> {
-        let (engine, offer) = (self.clone(), offer.clone());
-        self.run(async move {
-            let inner = &engine.0;
-            let all = inner.db.cassis_txes().all().map_err(|e| e.to_string())?;
-            let hash = offer.payment_hash();
-            let failed_hops = all
+    /// The hops attempts to pay `offer` failed at.
+    fn failed_hops(&self, offer: &PaymentOffer) -> HashSet<HopId> {
+        self.0
+            .db
+            .cassis_txes()
+            .get(CassisTxHash(offer.payment_hash()))
+            .ok()
+            .flatten()
+            .map(|t| hop_ids(&t.failed_hops))
+            .unwrap_or_default()
+    }
+
+    /// The ways to pay `offer`, over the routers announced on the wallet's relays.
+    pub fn routes(&self, offer: &PaymentOffer) -> Routes {
+        let mut finder = RouteFinder::new(
+            offer.invoice.clone(),
+            self.chain().id.clone(),
+            self.relays(),
+        );
+        self.failed_hops(offer)
+            .into_iter()
+            .for_each(|hop| finder.skip_hop(hop));
+        Routes(Arc::new(tokio::sync::Mutex::new(finder)))
+    }
+
+    /// `options` but the ones over a hop an attempt to pay `offer` failed at.
+    pub fn around_failed_hops(
+        &self,
+        offer: &PaymentOffer,
+        mut options: Vec<RouteOption>,
+    ) -> Vec<RouteOption> {
+        let failed = self.failed_hops(offer);
+        options.retain(|option| {
+            !option
+                .route
+                .hops
                 .iter()
-                .find(|t| t.payment_hash.0 == hash)
-                .map(|t| t.failed_hops.clone())
-                .unwrap_or_default();
+                .any(|hop| failed.contains(&hop.id()))
+        });
+        options
+    }
+
+    /// Up to `n` more of `routes`, to pay `offer` over. `Err` when there is none, saying why.
+    pub async fn more_routes(
+        &self,
+        routes: &Routes,
+        offer: &PaymentOffer,
+        n: usize,
+    ) -> Result<Vec<RouteOption>, String> {
+        let (engine, routes, offer) = (self.clone(), routes.clone(), offer.clone());
+        self.run(async move {
             // The names routers published, as earlier payments learned them.
-            let names: HashMap<String, String> = all
+            let names: HashMap<String, String> = engine
+                .0
+                .db
+                .cassis_txes()
+                .all()
+                .map_err(|e| e.to_string())?
                 .into_iter()
                 .flat_map(|t| t.route)
                 .filter_map(|hop| Some((hop.router_key()?.to_hex(), hop.name?)))
                 .collect();
-            let routes = inner
-                .node
-                .find_routes(
-                    &offer.invoice,
-                    &engine.chain().id,
-                    &engine.relays(),
-                    n,
-                    &hop_ids(&failed_hops),
-                    &HashSet::new(),
-                )
-                .await?;
-            Ok(routes
-                .into_iter()
-                .map(|route| RouteOption {
-                    hops: route
-                        .hops
-                        .iter()
-                        .map(|hop| RouteHop {
-                            name: names.get(&hop.node_pubkey.to_hex()).cloned(),
-                            ..route_hop(hop)
-                        })
-                        .collect(),
-                    fee_msat: route
-                        .cost_msat()
-                        .saturating_sub(offer.invoice.body.amount_msat),
-                    route,
-                })
-                .collect())
+            let mut finder = routes.0.lock().await;
+            let mut found = Vec::new();
+            while found.len() < n {
+                match finder.next().await {
+                    Ok(route) => found.push(RouteOption {
+                        hops: route
+                            .hops
+                            .iter()
+                            .map(|hop| RouteHop {
+                                name: names.get(&hop.node_pubkey.to_hex()).cloned(),
+                                ..route_hop(hop)
+                            })
+                            .collect(),
+                        fee_msat: route
+                            .cost_msat()
+                            .saturating_sub(offer.invoice.body.amount_msat),
+                        route,
+                    }),
+                    Err(error) if found.is_empty() => return Err(error),
+                    Err(_) => break,
+                }
+            }
+            Ok(found)
         })
         .await
     }
 
-    /// Pay an offer over `route`, or the cheapest route there is, noting `notes` in the history.
+    /// Pay an offer over `route`, or the next of `routes`, noting `notes` in the history.
     pub async fn pay(
         &self,
         offer: &PaymentOffer,
         notes: PaymentNotes,
+        routes: &Routes,
         route: Option<RouteOption>,
     ) -> Result<PaidInvoice, String> {
-        let (engine, offer) = (self.clone(), offer.clone());
+        let (engine, offer, routes) = (self.clone(), offer.clone(), routes.clone());
         self.run(async move {
             let network = engine.chain().id.clone();
             let hash = offer.payment_hash();
@@ -376,7 +430,7 @@ impl Engine {
             engine.0.save_payment(&row)?;
 
             // The route picked on the payment screen, unless it crosses a hop an earlier attempt
-            // failed at, or else the cheapest one around those hops.
+            // failed at, or else the next one, which goes around those hops.
             let route = match route.filter(|option| {
                 !option
                     .route
@@ -385,19 +439,7 @@ impl Engine {
                     .any(|hop| skip_hops.contains(&hop.id()))
             }) {
                 Some(option) => Ok(option.route),
-                None => engine
-                    .0
-                    .node
-                    .find_routes(
-                        &offer.invoice,
-                        &network,
-                        &engine.relays(),
-                        1,
-                        &skip_hops,
-                        &HashSet::new(),
-                    )
-                    .await
-                    .map(|mut routes| routes.remove(0)),
+                None => routes.0.lock().await.next().await,
             };
             // The HTLC is funded from the wallet's coins, see [`super::liquid`].
             let outcome = match route {
@@ -410,6 +452,7 @@ impl Engine {
                 }
                 Err(error) => Err(error),
             };
+            let mut failed_hop = None;
             let outcome = match outcome {
                 // A payment that could not start has no route; otherwise the report says how far
                 // it got.
@@ -418,6 +461,7 @@ impl Engine {
                     name_routers(engine.0.clone(), hash.clone(), report.route.clone());
                     report.outcome.map(|_| ()).map_err(|failure| {
                         if let Some(hop) = &failure.hop {
+                            failed_hop = report.route.get(hop.index).map(|hop| hop.id());
                             row.failed_hop = u32::try_from(hop.index).ok();
                             row.hop_error = Some(hop.error.to_string());
                             row.failed_hops.extend(row.route.get(hop.index).cloned());
@@ -427,6 +471,9 @@ impl Engine {
                 }
                 Err(error) => Err(error),
             };
+            if let Some(hop) = failed_hop {
+                routes.0.lock().await.skip_hop(hop);
+            }
             engine.changed();
             // The routers' names may have come in meanwhile.
             if let Ok(Some(now)) = engine.0.db.cassis_txes().get(CassisTxHash(hash.clone())) {

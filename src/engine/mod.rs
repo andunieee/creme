@@ -28,7 +28,7 @@ use cassis_wallet::{Home, Node, NodeConfig};
 use liquid::LiquidWallet;
 use store::Db;
 
-pub use cassis::{PaidInvoice, PaymentNotes, PaymentOffer, RouteOption, normalize_relay};
+pub use cassis::{PaidInvoice, PaymentNotes, PaymentOffer, RouteOption, Routes, normalize_relay};
 pub use coins::{CoinView, LockedHtlcView, WalletCoins};
 pub use liquid::{Chain, SendAmount, SendPreview};
 pub use portal::{Amount, Identity, LinkTerms};
@@ -162,6 +162,7 @@ impl Engine {
                 db: home.db.clone(),
                 span: tracing::info_span!("creme"),
                 serve: true,
+                settle_interval: cassis_wallet::DEFAULT_SETTLE_INTERVAL,
             },
             Vec::new(),
         ))?;

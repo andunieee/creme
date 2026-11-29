@@ -74,3 +74,10 @@ crate-type = ["cdylib", "rlib"]
 name = "creme"
 path = "src/main.rs"
 
+
+# The local cassis checkout, until its route finder is tagged.
+[patch."https://github.com/andunieee/cassis"]
+cassis-core = { path = "../cassis/cassis-core" }
+cassis-liquid = { path = "../cassis/networks/cassis-liquid" }
+cassis-networks = { path = "../cassis/cassis-networks" }
+cassis-wallet = { path = "../cassis/cassis-wallet" }
