@@ -37,20 +37,20 @@ jobs:
     name: version
     runs-on: ubuntu-latest
     outputs:
-      version: ${{ steps.cargo.outputs.version }}
+      version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@v4
         with:
           path: creme
-      - name: Check the tag matches Cargo.toml
-        id: cargo
+          fetch-depth: 0 # the version is the tag, and dispatch runs have no tag ref of their own
+      - name: Read the version from the git tag
+        id: version
         run: |
           set -euo pipefail
-          version="$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)"
-          [ -n "$version" ] || { echo "no version in Cargo.toml"; exit 1; }
-          if [ "${GITHUB_REF_TYPE}" = tag ] && [ "v${version}" != "${GITHUB_REF_NAME}" ]; then
-            echo "tag ${GITHUB_REF_NAME} != Cargo.toml version ${version}"
-            exit 1
+          if [ "${GITHUB_REF_TYPE}" = tag ]; then
+            version="${GITHUB_REF_NAME#v}"
+          else
+            version="$(packaging/version.sh)"
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
 

@@ -1,6 +1,5 @@
 [package]
 name = "creme"
-version = "0.1.0"
 edition = "2024"
 description = "A Liquid wallet for desktop and Android that pays with Cassis"
 publish = false

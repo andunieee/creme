@@ -8,7 +8,13 @@ param(
 )
 $ErrorActionPreference = "Stop"
 Set-Location (Join-Path $PSScriptRoot "..\..")
-$version = (Select-String -Path Cargo.toml -Pattern '^version = "(.*)"$' | Select-Object -First 1).Matches[0].Groups[1].Value
+if ($env:VERSION) {
+    $version = $env:VERSION
+} else {
+    $tag = git describe --tags --abbrev=0 --match "v*"
+    if ($LASTEXITCODE -ne 0) { throw "no v* git tag found; tag a release or set VERSION" }
+    $version = $tag.TrimStart("v")
+}
 
 if ($Network -eq "mainnet") {
     $package = "creme"

@@ -7,7 +7,7 @@ cd "$(dirname "$0")/../.."
 network="${1:-testnet}"
 # shellcheck source=packaging/linux/flavor.sh
 source packaging/linux/flavor.sh "$network"
-version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)
+version=$(packaging/version.sh)
 [ -d "dist/stage/$network/root" ] || packaging/linux/stage.sh "$network"
 
 dir=$(mktemp -d)/$package

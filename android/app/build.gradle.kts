@@ -21,8 +21,14 @@ val networkFeatures = when (network) {
 }
 val appName = if (network == "mainnet") "Crème" else "Crème Testnet"
 
-val cargoVersion = Regex("""(?m)^version = "([^"]+)"""")
-    .find(rootProject.file("../Cargo.toml").readText())!!.groupValues[1]
+/**
+ * The app version is the latest v* git tag (v0.1.0 -> 0.1.0). Cargo.toml has no version. VERSION
+ * overrides it, for the release workflow.
+ */
+val appVersion = System.getenv("VERSION")?.takeIf { it.isNotBlank() } ?: providers.exec {
+    workingDir = rootProject.projectDir
+    commandLine("git", "describe", "--tags", "--abbrev=0", "--match", "v*")
+}.standardOutput.asText.get().trim().removePrefix("v")
 
 android {
     namespace = "dev.creme.wallet"
@@ -38,9 +44,9 @@ android {
         if (network != "mainnet") applicationIdSuffix = ".$network"
         minSdk = 24
         targetSdk = 36
-        versionName = cargoVersion
+        versionName = appVersion
         // 0.1.2 -> 1002, 1.4.7 -> 1004007
-        versionCode = cargoVersion.split(".").map { it.toInt() }
+        versionCode = appVersion.split(".").map { it.toInt() }
             .let { it[0] * 1_000_000 + it[1] * 1_000 + it[2] }
         manifestPlaceholders["appName"] = appName
 

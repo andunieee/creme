@@ -9,7 +9,7 @@ cd "$(dirname "$0")/../.."
 network="${1:-testnet}"
 # shellcheck source=packaging/linux/flavor.sh
 source packaging/linux/flavor.sh "$network"
-version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)
+version=$(packaging/version.sh)
 
 cargo build --release --bin creme "${features[@]}"
 target=$(cargo metadata --format-version 1 --no-deps | python3 -c 'import sys,json; print(json.load(sys.stdin)["target_directory"])')
