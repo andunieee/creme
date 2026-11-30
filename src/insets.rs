@@ -6,6 +6,11 @@
 //! the root element. The soft keyboard is reported apart: it covers the dock,
 //! and the shell only pans the screen to keep the field being edited in view.
 
+use std::{cell::Cell, rc::Rc};
+
+use freya::prelude::{Platform, use_hook};
+use freya_winit::integration::is_ime_role;
+
 /// Insets, in logical pixels, reserved for system bars and display cutouts.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Insets {
@@ -15,6 +20,31 @@ pub struct Insets {
     pub bottom: f32,
     /// The height of the soft keyboard from the bottom of the window, 0 when hidden.
     pub keyboard: f32,
+}
+
+/// Room left between the field being edited and the soft keyboard.
+const KEYBOARD_GAP: f32 = 12.;
+
+/// How far to push the screen up so the field being edited stays above the soft keyboard,
+/// which covers the dock. Like Android's `adjustPan`: only as much as needed.
+pub fn use_keyboard_pan(insets: Insets) -> f32 {
+    let panned = use_hook(|| Rc::new(Cell::new(0f32)));
+    let pan = if insets.keyboard > 0. {
+        let window = Platform::get().current_window();
+        let keyboard_top = window.root_size.read().height - insets.keyboard;
+        let focused = window.focused_accessibility_node.read();
+        // The bounds are laid out with the pan already applied, so it is taken back out.
+        let pan = focused
+            .bounds()
+            .filter(|_| is_ime_role(focused.role()))
+            .map(|bounds| bounds.y1 as f32 + panned.get() + KEYBOARD_GAP - keyboard_top)
+            .unwrap_or(0.);
+        pan.clamp(0., insets.keyboard)
+    } else {
+        0.
+    };
+    panned.set(pan);
+    pan
 }
 
 #[cfg(not(target_os = "android"))]
@@ -32,8 +62,9 @@ mod platform {
 
     use freya::prelude::{
         AccessibilityFocusStrategy, AccessibilityId, Platform, PlatformWindow, State, UserEvent,
-        WritableUtils, use_state,
+        WritableUtils, use_hook, use_state,
     };
+    use freya_winit::integration::is_ime_role;
 
     use super::Insets;
 
@@ -43,6 +74,9 @@ mod platform {
     static BOTTOM: AtomicU32 = AtomicU32::new(0);
     static KEYBOARD: AtomicU32 = AtomicU32::new(0);
 
+    /// Freya's root node, `ACCESSIBILITY_ROOT_ID`: focusing it leaves nothing focused.
+    const ROOT: AccessibilityId = AccessibilityId(0);
+
     thread_local! {
         static STATE: Cell<Option<State<Insets>>> = const { Cell::new(None) };
         static WINDOW: RefCell<Option<PlatformWindow>> = const { RefCell::new(None) };
@@ -51,11 +85,25 @@ mod platform {
     pub fn use_insets() -> Insets {
         let state = use_state(Insets::current);
         STATE.with(|cell| cell.set(Some(state)));
-        WINDOW.with(|cell| {
-            cell.borrow_mut()
-                .get_or_insert_with(|| Platform::get().current_window());
-        });
+        use_hook(|| WINDOW.set(Some(Platform::get().current_window())));
         *state.read()
+    }
+
+    /// Takes the focus off the text input, if one has it.
+    ///
+    /// Android closes the keyboard by itself, on back, and the input keeps the focus. Freya asks
+    /// for the keyboard at every update while an input is focused, so it would come back again.
+    fn release_text_focus() {
+        WINDOW.with_borrow(|window| {
+            let Some(window) = window else {
+                return;
+            };
+            if is_ime_role(window.focused_accessibility_node.peek().role()) {
+                window.send(UserEvent::FocusAccessibilityNode(
+                    AccessibilityFocusStrategy::Node(ROOT),
+                ));
+            }
+        });
     }
 
     impl Insets {
@@ -97,28 +145,20 @@ mod platform {
             bottom,
             keyboard,
         };
+        let closed = f32::from_bits(KEYBOARD.load(Ordering::Relaxed)) > 0. && keyboard == 0.;
         store(insets);
 
         // Freya state is single threaded, so hop onto the renderer thread
         // before applying the new insets.
         crate::android::post_to_ui(move |_| {
+            // Before the new insets, so the focus is gone by the render they cause.
+            if closed {
+                release_text_focus();
+            }
             STATE.with(|cell| {
-                let Some(mut state) = cell.get() else {
-                    return;
-                };
-                // The keyboard closed, with the back button say: the field loses focus too.
-                // While a field is focused Freya asks for the keyboard on every render, so it
-                // would keep coming back. Sent before the new insets, so it applies first.
-                if state.peek().keyboard > 0. && keyboard == 0. {
-                    WINDOW.with(|cell| {
-                        if let Some(window) = &*cell.borrow() {
-                            window.send(UserEvent::FocusAccessibilityNode(
-                                AccessibilityFocusStrategy::Node(AccessibilityId(0)),
-                            ));
-                        }
-                    });
+                if let Some(mut state) = cell.get() {
+                    state.set(insets);
                 }
-                state.set(insets);
             });
         });
     }
