@@ -4,7 +4,7 @@
 # Usage: powershell -File packaging\windows\msi.ps1 [-Network mainnet|testnet]
 param(
     [ValidateSet("mainnet", "testnet")]
-    [string]$Network = "testnet"
+    [string]$Network = "mainnet"
 )
 $ErrorActionPreference = "Stop"
 Set-Location (Join-Path $PSScriptRoot "..\..")

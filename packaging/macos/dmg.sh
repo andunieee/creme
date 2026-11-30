@@ -4,7 +4,7 @@
 # Usage: packaging/macos/dmg.sh [mainnet|testnet]
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-network="${1:-testnet}"
+network="${1:-mainnet}"
 case "$network" in
     mainnet)
         display="Crème"

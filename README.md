@@ -32,7 +32,7 @@ A [Liquid](https://liquid.net) wallet for desktop and Android, built with [Freya
 
 ## Install
 
-Grab the file for your system from the [latest release](https://github.com/andunieee/creme/releases/latest), or use the commands below, which all download the latest one. They install the **mainnet** build; replace `mainnet` with `testnet` in the pattern for the Liquid testnet build.
+Grab the file for your system from the [latest release](https://github.com/andunieee/creme/releases/latest), or use the commands below, which all download the latest one. They install the **mainnet** build. Linux and Android also have a **testnet** build: replace `mainnet` with `testnet` in the pattern. Windows and macOS are mainnet only.
 
 <details>
 <summary>Linux</summary>
@@ -90,7 +90,6 @@ Apple Silicon only, and the app is unsigned.
 ```
 curl -fL "$(curl -s https://api.github.com/repos/andunieee/creme/releases/latest | grep -o 'https://[^"]*macos-arm64-mainnet[^"]*\.dmg')" -o /tmp/creme.dmg && hdiutil attach -nobrowse -mountpoint /tmp/creme-dmg /tmp/creme.dmg && ditto /tmp/creme-dmg/Creme.app /Applications/Creme.app; hdiutil detach /tmp/creme-dmg
 ```
-The testnet build is `Creme Testnet.app`.
 </details>
 
 <details>
