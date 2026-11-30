@@ -92,12 +92,14 @@ class MainActivity : NativeActivity() {
                 WindowInsetsCompat.Type.systemBars() or
                     WindowInsetsCompat.Type.displayCutout()
             )
+            // The keyboard is reported apart: it covers the dock instead of pushing it up.
             val ime = insets.getInsets(WindowInsetsCompat.Type.ime()).bottom
             nativeSetInsets(
                 bars.left / density,
                 bars.top / density,
                 bars.right / density,
-                maxOf(bars.bottom, ime) / density,
+                bars.bottom / density,
+                ime / density,
             )
             insets
         }
@@ -111,7 +113,13 @@ class MainActivity : NativeActivity() {
         }
     }
 
-    private external fun nativeSetInsets(left: Float, top: Float, right: Float, bottom: Float)
+    private external fun nativeSetInsets(
+        left: Float,
+        top: Float,
+        right: Float,
+        bottom: Float,
+        keyboard: Float,
+    )
 
     override fun onResume() {
         super.onResume()

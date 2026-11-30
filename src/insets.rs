@@ -3,7 +3,8 @@
 //! On Android the window is edge-to-edge (enforced for `targetSdk 35+`), so the
 //! UI itself has to keep its content clear of the system bars. `MainActivity`
 //! reports the current insets through JNI and they are applied as padding on
-//! the root element.
+//! the root element. The soft keyboard is reported apart: it covers the dock,
+//! and the shell only pans the screen to keep the field being edited in view.
 
 /// Insets, in logical pixels, reserved for system bars and display cutouts.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -12,6 +13,8 @@ pub struct Insets {
     pub top: f32,
     pub right: f32,
     pub bottom: f32,
+    /// The height of the soft keyboard from the bottom of the window, 0 when hidden.
+    pub keyboard: f32,
 }
 
 #[cfg(not(target_os = "android"))]
@@ -22,12 +25,15 @@ pub fn use_insets() -> Insets {
 #[cfg(target_os = "android")]
 mod platform {
     use std::{
-        cell::Cell,
+        cell::{Cell, RefCell},
         ffi::c_void,
         sync::atomic::{AtomicU32, Ordering},
     };
 
-    use freya::prelude::{State, WritableUtils, use_state};
+    use freya::prelude::{
+        AccessibilityFocusStrategy, AccessibilityId, Platform, PlatformWindow, State, UserEvent,
+        WritableUtils, use_state,
+    };
 
     use super::Insets;
 
@@ -35,14 +41,20 @@ mod platform {
     static TOP: AtomicU32 = AtomicU32::new(0);
     static RIGHT: AtomicU32 = AtomicU32::new(0);
     static BOTTOM: AtomicU32 = AtomicU32::new(0);
+    static KEYBOARD: AtomicU32 = AtomicU32::new(0);
 
     thread_local! {
         static STATE: Cell<Option<State<Insets>>> = const { Cell::new(None) };
+        static WINDOW: RefCell<Option<PlatformWindow>> = const { RefCell::new(None) };
     }
 
     pub fn use_insets() -> Insets {
         let state = use_state(Insets::current);
         STATE.with(|cell| cell.set(Some(state)));
+        WINDOW.with(|cell| {
+            cell.borrow_mut()
+                .get_or_insert_with(|| Platform::get().current_window());
+        });
         *state.read()
     }
 
@@ -53,6 +65,7 @@ mod platform {
                 top: f32::from_bits(TOP.load(Ordering::Relaxed)),
                 right: f32::from_bits(RIGHT.load(Ordering::Relaxed)),
                 bottom: f32::from_bits(BOTTOM.load(Ordering::Relaxed)),
+                keyboard: f32::from_bits(KEYBOARD.load(Ordering::Relaxed)),
             }
         }
     }
@@ -62,6 +75,7 @@ mod platform {
         TOP.store(insets.top.to_bits(), Ordering::Relaxed);
         RIGHT.store(insets.right.to_bits(), Ordering::Relaxed);
         BOTTOM.store(insets.bottom.to_bits(), Ordering::Relaxed);
+        KEYBOARD.store(insets.keyboard.to_bits(), Ordering::Relaxed);
     }
 
     /// Called from `MainActivity` on the Java main thread whenever the window
@@ -74,12 +88,14 @@ mod platform {
         top: f32,
         right: f32,
         bottom: f32,
+        keyboard: f32,
     ) {
         let insets = Insets {
             left,
             top,
             right,
             bottom,
+            keyboard,
         };
         store(insets);
 
@@ -87,9 +103,22 @@ mod platform {
         // before applying the new insets.
         crate::android::post_to_ui(move |_| {
             STATE.with(|cell| {
-                if let Some(mut state) = cell.get() {
-                    state.set(insets);
+                let Some(mut state) = cell.get() else {
+                    return;
+                };
+                // The keyboard closed, with the back button say: the field loses focus too.
+                // While a field is focused Freya asks for the keyboard on every render, so it
+                // would keep coming back. Sent before the new insets, so it applies first.
+                if state.peek().keyboard > 0. && keyboard == 0. {
+                    WINDOW.with(|cell| {
+                        if let Some(window) = &*cell.borrow() {
+                            window.send(UserEvent::FocusAccessibilityNode(
+                                AccessibilityFocusStrategy::Node(AccessibilityId(0)),
+                            ));
+                        }
+                    });
                 }
+                state.set(insets);
             });
         });
     }

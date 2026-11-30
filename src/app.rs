@@ -15,6 +15,9 @@ use crate::{
 /// element, so less is needed.
 const BOTTOM_INSET: f32 = if cfg!(target_os = "android") { 6. } else { 14. };
 
+/// Room left between the field being edited and the soft keyboard.
+const KEYBOARD_GAP: f32 = 12.;
+
 /// The window width from which the dock becomes a sidebar.
 const SIDEBAR_FROM: f32 = 720.;
 const SIDEBAR_WIDTH: f32 = 220.;
@@ -232,6 +235,31 @@ impl Component for Shell {
         let insets = crate::insets::use_insets();
         let mut width = use_state(|| 0f32);
         let wide = width() >= SIDEBAR_FROM;
+        // How far the screen is pushed up so the field being edited stays above the soft
+        // keyboard, which covers the dock. Like Android's `adjustPan`: only as much as needed.
+        let panned = use_hook(|| Rc::new(Cell::new(0f32)));
+        let pan = if insets.keyboard > 0. {
+            let window = Platform::get().current_window();
+            let keyboard_top = window.root_size.read().height - insets.keyboard;
+            let focused = window.focused_accessibility_node.read();
+            let editing = matches!(
+                focused.role(),
+                AccessibilityRole::TextInput
+                    | AccessibilityRole::MultilineTextInput
+                    | AccessibilityRole::PasswordInput
+                    | AccessibilityRole::SearchInput
+            );
+            // The bounds are laid out with the pan already applied, so it is taken back out.
+            let pan = focused
+                .bounds()
+                .filter(|_| editing)
+                .map(|bounds| bounds.y1 as f32 + panned.get() + KEYBOARD_GAP - keyboard_top)
+                .unwrap_or(0.);
+            pan.clamp(0., insets.keyboard)
+        } else {
+            0.
+        };
+        panned.set(pan);
         let route = use_route::<Route>();
         let order = use_open_order_provider();
         // The order flow stays open while its page or one of its payments shows.
@@ -248,6 +276,7 @@ impl Component for Shell {
             .width(if wide { Size::flex(1.) } else { Size::fill() })
             .height(if wide { Size::fill() } else { Size::flex(1.) })
             .cross_align(Alignment::center())
+            .offset_y(-pan)
             .child(
                 rect()
                     .width(Size::fill())
