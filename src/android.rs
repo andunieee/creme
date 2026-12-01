@@ -7,7 +7,7 @@ use freya_winit::renderer::NativeEvent;
 use futures::channel::oneshot;
 use jni::{
     EnvUnowned, JavaVM, jni_sig, jni_str,
-    objects::{JByteArray, JObject},
+    objects::{JByteArray, JObject, JString},
     strings::JNIStr,
 };
 use winit::{event_loop::EventLoopProxy, platform::android::activity::AndroidApp};
@@ -83,6 +83,20 @@ pub extern "system" fn Java_dev_creme_wallet_MainActivity_nativeOnImagePicked(
                 let _ = sender.send(picked);
             }
         });
+        Ok(())
+    });
+    outcome.resolve::<jni::errors::ThrowRuntimeExAndDefault>();
+}
+
+/// Called by `MainActivity` with the `cop://` link it was opened with.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_creme_wallet_MainActivity_nativeOnOpenLink(
+    mut unowned_env: EnvUnowned<'_>,
+    _this: JObject<'_>,
+    link: JString<'_>,
+) {
+    let outcome = unowned_env.with_env(|env| -> jni::errors::Result<()> {
+        crate::links::deliver(link.try_to_string(env)?);
         Ok(())
     });
     outcome.resolve::<jni::errors::ThrowRuntimeExAndDefault>();

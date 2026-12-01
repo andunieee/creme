@@ -7,7 +7,7 @@ use crate::{
     fmt,
     motion::{Motion, ease_out, start, time, use_still},
     screens::*,
-    state::{PendingFlow, PendingSend, Refresh, SelectedTx},
+    state::{FlowRequest, PendingFlow, PendingSend, Refresh, SelectedTx},
     ui::*,
 };
 
@@ -83,7 +83,7 @@ pub fn wallet_theme(dark: bool) -> Theme {
 }
 
 /// Where the wallet keeps its files: a folder per network, each with its own recovery phrase.
-fn data_dir(chain: &Chain) -> std::path::PathBuf {
+pub(crate) fn data_dir(chain: &Chain) -> std::path::PathBuf {
     let base = base_dir();
     if chain.is_mainnet() {
         base
@@ -240,6 +240,30 @@ impl Component for Shell {
             let route = RouterContext::get().current::<Route>();
             if !matches!(route, Route::Order | Route::Transaction) {
                 order.close();
+            }
+        });
+        // A `cop://` link the app was opened with opens its order.
+        let mut pending_order = use_consume::<PendingFlow>().0;
+        use_future(move || async move {
+            loop {
+                let link = crate::links::next().await;
+                let uri = match freya_cop::CopUri::parse(&link) {
+                    Ok(uri) => uri,
+                    Err(e) => {
+                        log::warn!("Not opening {link}: {e}");
+                        continue;
+                    }
+                };
+                let router = RouterContext::get();
+                if matches!(router.current::<Route>(), Route::Order) {
+                    // The order screen opens the pending flow as it mounts: leave it first.
+                    let _ = router.replace(Route::Pay);
+                    async_io::Timer::after(Duration::from_millis(50)).await;
+                }
+                pending_order.set(Some(FlowRequest { uri, session: None }));
+                let _ = router.push(Route::Order);
+                #[cfg(not(target_os = "android"))]
+                Platform::get().focus_window(Platform::window_id());
             }
         });
 

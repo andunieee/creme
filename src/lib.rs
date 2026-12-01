@@ -4,6 +4,7 @@ mod app;
 mod engine;
 mod fmt;
 mod insets;
+pub mod links;
 mod motion;
 mod picture;
 #[cfg(any(target_os = "android", test))]

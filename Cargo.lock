@@ -1755,6 +1755,8 @@ dependencies = [
  "lwk_common",
  "lwk_signer",
  "lwk_wollet",
+ "objc2 0.6.5",
+ "objc2-foundation 0.3.2",
  "orangedb",
  "qrcode",
  "reqwest 0.12.28",
