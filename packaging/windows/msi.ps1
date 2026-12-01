@@ -22,6 +22,7 @@ if ($Network -eq "mainnet") {
     $upgrade = "61137d5b-1ecd-4b0f-a793-19505b2187ac"
     $appGuid = "32f5b71e-5045-4bd9-a601-4ed3f7cd90b9"
     $menuGuid = "a4c18db7-dd62-4ba2-a787-fb1e0b883365"
+    $linkGuid = "ca21c419-f90c-4aec-a62f-b937d62370bb"
     cargo build --release --bin creme --no-default-features --features mainnet
 } else {
     $package = "creme-testnet"
@@ -29,6 +30,7 @@ if ($Network -eq "mainnet") {
     $upgrade = "c45f37f0-bfea-404a-8c91-ba7c3d982528"
     $appGuid = "997e2019-a190-4074-8aa0-67391b404d8e"
     $menuGuid = "3f51ae94-7648-4483-979e-a9cdcb4b3f1e"
+    $linkGuid = "5f7361da-1821-485c-9985-57d3d9018e3c"
     cargo build --release --bin creme --features testnet
 }
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -39,7 +41,7 @@ Copy-Item "$target\release\creme.exe" "dist\$package\creme.exe"
 
 $obj = Join-Path $env:TEMP "$package.wixobj"
 candle -nologo -arch x64 "-dVersion=$version" "-dProductName=$display" "-dPackage=$package" `
-    "-dUpgradeCode=$upgrade" "-dAppGuid=$appGuid" "-dMenuGuid=$menuGuid" `
+    "-dUpgradeCode=$upgrade" "-dAppGuid=$appGuid" "-dMenuGuid=$menuGuid" "-dLinkGuid=$linkGuid" `
     "-dExe=dist\$package\creme.exe" "-dIcon=packaging\windows\creme.ico" `
     -out $obj packaging\windows\creme.wxs
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

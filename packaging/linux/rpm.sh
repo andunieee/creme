@@ -26,6 +26,10 @@ Requires: libxkbcommon
 Crème is a Liquid wallet for desktop and Android whose main way to pay is Cassis.
 %install
 cp -a $root/. %{buildroot}/
+%post
+command -v update-desktop-database >/dev/null && update-desktop-database -q /usr/share/applications || true
+%postun
+command -v update-desktop-database >/dev/null && update-desktop-database -q /usr/share/applications || true
 %files
 /opt/$package
 /usr/bin/$package
