@@ -288,7 +288,10 @@ impl LiquidWallet {
             .full_scan(&wollet)
             .await
             .map_err(|e| format!("sync: {e}"))?;
-        if let Some(update) = update {
+        if let Some(mut update) = update {
+            // The rangeproofs are most of a transaction and only needed to unblind it, which the
+            // update has done: the store keeps the transactions without them.
+            update.prune_witnesses();
             wollet
                 .apply_update(update)
                 .map_err(|e| format!("sync: {e}"))?;
