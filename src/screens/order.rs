@@ -89,7 +89,9 @@ impl OpenOrder {
                 expires_at: t.expires_at,
                 status: ReceivingStatus::Waiting,
             });
-        let session = CopSession::open(&engine.handle(), request.uri, request.session, None);
+        let endpoint = engine.peer_endpoint(&request.uri.endpoint);
+        let session =
+            CopSession::open_from(&engine.handle(), request.uri, request.session, endpoint);
         remember(engine, &session);
         self.receiving.set(receiving);
         self.session.set(Some(Rc::new(RefCell::new(session))));

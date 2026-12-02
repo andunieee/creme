@@ -30,9 +30,9 @@ freya-hypereffect = "0.2.3"
 freya-cop = "0.3.0"
 iroh = "1.0.3"
 hypereffect = "0.7.0"
-cassis-core = { git = "https://github.com/andunieee/cassis", tag = "v0.7.0" }
-cassis-networks = { git = "https://github.com/andunieee/cassis", tag = "v0.7.0", features = ["liquid"] }
-cassis-wallet = { git = "https://github.com/andunieee/cassis", tag = "v0.7.0", default-features = false }
+cassis-core = { git = "https://github.com/andunieee/cassis", rev = "6ceb805597c0b7fa7c364c4bed516cd97a8eb130" }
+cassis-networks = { git = "https://github.com/andunieee/cassis", rev = "6ceb805597c0b7fa7c364c4bed516cd97a8eb130", features = ["liquid"] }
+cassis-wallet = { git = "https://github.com/andunieee/cassis", rev = "6ceb805597c0b7fa7c364c4bed516cd97a8eb130", default-features = false }
 lwk_common = "0.19"
 lwk_signer = "0.19"
 lwk_wollet = { version = "0.19", default-features = false, features = ["esplora"] }
@@ -83,3 +83,8 @@ crate-type = ["cdylib", "rlib"]
 [[bin]]
 name = "creme"
 path = "src/main.rs"
+
+# freya-cop from the local checkout, which dials from the node's per-peer endpoints, until it is
+# released.
+[patch.crates-io]
+freya-cop = { path = "../freya-cop" }
