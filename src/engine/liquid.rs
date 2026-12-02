@@ -275,19 +275,19 @@ impl LiquidWallet {
     /// batch of addresses and is soon rate-limited.
     ///
     /// The scan holds the wallet for as long as it talks to waterfalls, so what the screens read
-    /// comes from the [`Snapshot`] taken after it, never from the wallet itself.
+    /// comes from the [`Snapshot`] taken after it, never from the wallet itself. It keeps holding
+    /// it until the update is applied: a transaction applied in between (see
+    /// [`Self::broadcast`]) would have LWK refuse the update as made on another wallet state.
     pub async fn sync(&self) -> Result<(), String> {
         let _syncing = self.syncing.lock().await;
-        let update = {
-            let wollet = self.wollet.lock().await;
-            self.waterfalls
-                .lock()
-                .await
-                .full_scan(&wollet)
-                .await
-                .map_err(|e| format!("sync: {e}"))?
-        };
         let mut wollet = self.wollet.lock().await;
+        let update = self
+            .waterfalls
+            .lock()
+            .await
+            .full_scan(&wollet)
+            .await
+            .map_err(|e| format!("sync: {e}"))?;
         if let Some(update) = update {
             wollet
                 .apply_update(update)
@@ -450,10 +450,15 @@ impl LiquidWallet {
             .broadcast(tx)
             .await
             .map_err(lwk_error)?;
-        // The next transaction must not pick the coins this one spent: esplora sees the mempool,
-        // so a sync now registers them as spent. A failed one only delays that to the next sync.
-        if let Err(error) = self.sync().await {
-            tracing::warn!("sync after broadcast: {error}");
+        // The next transaction must not pick the coins this one spent: applying it marks them
+        // spent at once, where a sync would wait on waterfalls indexing the mempool. A failed one
+        // only delays that to the next sync.
+        let mut wollet = self.wollet.lock().await;
+        if let Err(error) = wollet.apply_transaction(tx.clone()) {
+            tracing::warn!("apply {txid} after broadcast: {error}");
+        }
+        if let Err(error) = self.take_snapshot(&wollet) {
+            tracing::warn!("snapshot after broadcast: {error}");
         }
         Ok(txid)
     }
