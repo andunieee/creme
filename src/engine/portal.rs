@@ -62,10 +62,8 @@ const MAX_SESSIONS: usize = 512;
 /// Who the user is to payers: shown on the payment portal for the links that include it.
 #[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Identity {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
     /// A small picture, as a `data:` URL.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub picture: Option<String>,
 }
 

@@ -1,7 +1,7 @@
 //! Cassis invoices the wallet keeps no record of.
 //!
-//! What an invoice needs to be paid is in its metadata: a version byte, a random nonce, the amount,
-//! the expiry and the memo, peer and payer's note of the history. The preimage is an HMAC of those bytes under the
+//! What an invoice needs to be paid is in its metadata: a random nonce, the amount, the expiry and
+//! the memo, peer and payer's note of the history. The preimage is an HMAC of those bytes under the
 //! wallet's static secret, so the payment hash commits to all of it, and no one but this wallet can
 //! work the preimage out. When a PREPARE or COMMIT brings the metadata back the wallet derives the
 //! preimage again and checks it against the payment hash, which is all it takes to know the invoice
@@ -27,10 +27,8 @@ use super::{
 /// Tags the derivation of the static secret invoice preimages are made with.
 const INVOICE_SECRET_TAG: &[u8] = b"creme/cassis-invoice-preimage";
 
-/// The layout of the metadata, its first byte.
-const VERSION: u8 = 1;
-/// The version, the nonce, the amount and the expiry; the notes follow.
-const HEADER_LEN: usize = 1 + 16 + 8 + 8;
+/// The nonce, the amount and the expiry; the notes follow.
+const HEADER_LEN: usize = 16 + 8 + 8;
 
 /// The secret every invoice's preimage is keyed with.
 pub(crate) fn invoice_secret(seed: &[u8; 64]) -> [u8; 32] {
@@ -42,12 +40,9 @@ pub(crate) fn invoice_secret(seed: &[u8; 64]) -> [u8; 32] {
 /// What the metadata says, after the header.
 #[derive(Serialize, Deserialize, Default)]
 struct Notes {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     memo: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     peer: Option<String>,
     /// What the payer wrote on the portal's page.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     note: Option<String>,
 }
 
@@ -63,7 +58,6 @@ pub(crate) struct Terms {
 
 fn encode(nonce: [u8; 16], terms: Terms) -> Result<Vec<u8>, String> {
     let mut bytes = Vec::with_capacity(HEADER_LEN);
-    bytes.push(VERSION);
     bytes.extend_from_slice(&nonce);
     bytes.extend_from_slice(&terms.amount_msat.to_be_bytes());
     bytes.extend_from_slice(&terms.expires_at.to_be_bytes());
@@ -79,11 +73,11 @@ fn encode(nonce: [u8; 16], terms: Terms) -> Result<Vec<u8>, String> {
 }
 
 fn decode(bytes: &[u8]) -> Option<Terms> {
-    if bytes.len() < HEADER_LEN || bytes[0] != VERSION {
+    if bytes.len() < HEADER_LEN {
         return None;
     }
-    let amount_msat = u64::from_be_bytes(bytes[17..25].try_into().ok()?);
-    let expires_at = u64::from_be_bytes(bytes[25..33].try_into().ok()?);
+    let amount_msat = u64::from_be_bytes(bytes[16..24].try_into().ok()?);
+    let expires_at = u64::from_be_bytes(bytes[24..32].try_into().ok()?);
     let notes: Notes = match &bytes[HEADER_LEN..] {
         [] => Notes::default(),
         json => serde_json::from_slice(json).ok()?,
@@ -252,7 +246,7 @@ mod tests {
     fn refuses_changed_terms() {
         let (metadata, preimage) = issue(&SECRET, terms(later())).unwrap();
         let hash = preimage.sha256();
-        // Every byte is covered: the version, the nonce, the amount, the expiry and the notes.
+        // Every byte is covered: the nonce, the amount, the expiry and the notes.
         for i in 0..metadata.as_bytes().len() {
             let mut bytes = metadata.as_bytes().to_vec();
             bytes[i] ^= 1;
@@ -301,9 +295,9 @@ mod tests {
         let bytes = encode([0; 16], terms(1_900_000_000)).unwrap();
         assert_eq!(decode(&bytes), Some(terms(1_900_000_000)));
         assert_eq!(decode(&bytes[..HEADER_LEN - 1]), None);
-        let mut other = bytes.clone();
-        other[0] = VERSION + 1;
-        assert_eq!(decode(&other), None);
+        let mut garbled = bytes[..HEADER_LEN].to_vec();
+        garbled.extend_from_slice(b"not notes");
+        assert_eq!(decode(&garbled), None);
     }
 
     #[test]

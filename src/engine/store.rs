@@ -201,10 +201,9 @@ mod stored_invoice {
 }
 
 impl RouteHop {
-    /// The router's key. Its `Display` form is `<pk=hex>`, as earlier versions kept it.
+    /// The router's key, when `node` is one.
     pub fn router_key(&self) -> Option<XOnlyPubKey> {
-        let hex = self.node.trim_start_matches("<pk=").trim_end_matches('>');
-        hex.parse().ok()
+        self.node.parse().ok()
     }
 
     /// The name the router published, or else the one made up from its key.
@@ -348,13 +347,11 @@ mod tests {
         // The generator's x coordinate, a valid key.
         let g = "79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798";
         let key: XOnlyPubKey = g.parse().unwrap();
-        let mut old = RouteHop {
-            node: format!("<pk={g}>"),
+        let router = RouteHop {
+            node: g.into(),
             ..hop(0, 0)
         };
-        assert_eq!(old.router_key(), Some(key));
-        old.node = g.into();
-        assert_eq!(old.router_key(), Some(key));
-        assert_eq!(old.router_name(), routing::autoname(&key));
+        assert_eq!(router.router_key(), Some(key));
+        assert_eq!(router.router_name(), routing::autoname(&key));
     }
 }
