@@ -327,7 +327,7 @@ impl Component for IdentitySettings {
                             colors.border,
                         ),
                     })
-                    .child(rect().width(Size::flex(1.)).child(label().text("Picture")))
+                    .child(rect().width(Size::flex(1.)))
                     .child(if busy() {
                         CircularLoader::new().size(22.).into_element()
                     } else {
