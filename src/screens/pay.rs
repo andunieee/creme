@@ -224,12 +224,15 @@ impl Component for PayScreen {
                                     .background(colors.surface_secondary)
                                     .cursor(CursorIcon::Pointer)
                                     .on_press({
-                                        let mut open = open.clone();
+                                        let open = open.clone();
                                         move |_| {
-                                            if let Ok(text) = Clipboard::get() {
-                                                input.set(text.trim().to_owned());
-                                                open(text, false);
-                                            }
+                                            let mut open = open.clone();
+                                            spawn(async move {
+                                                if let Ok(text) = Clipboard::get_text().await {
+                                                    input.set(text.trim().to_owned());
+                                                    open(text, false);
+                                                }
+                                            });
                                         }
                                     })
                                     .child(icon(lucide::clipboard_paste(), 20., ACCENT)),

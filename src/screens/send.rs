@@ -134,9 +134,11 @@ impl Component for SendScreen {
                                 .background(colors.surface_secondary)
                                 .cursor(CursorIcon::Pointer)
                                 .on_press(move |_| {
-                                    if let Ok(text) = Clipboard::get() {
-                                        address.set(text.trim().to_owned());
-                                    }
+                                    spawn(async move {
+                                        if let Ok(text) = Clipboard::get_text().await {
+                                            address.set(text.trim().to_owned());
+                                        }
+                                    });
                                 })
                                 .child(icon(lucide::clipboard_paste(), 20., ACCENT)),
                         ),

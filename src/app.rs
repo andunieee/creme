@@ -30,55 +30,51 @@ const TOAST_RECENT_SECS: u64 = 600;
 pub fn wallet_theme(dark: bool) -> Theme {
     let mut theme = if dark { dark_theme() } else { light_theme() };
     theme.name = if dark { "dark" } else { "light" };
-    theme.colors = if dark {
-        ColorsSheet {
-            // In night mode the UI sits on deep cassis plum; primary controls are rich cassis
-            // berry, and teal (`ACCENT`) is reserved for emphasis.
-            primary: CASSIS,
-            secondary: CASSIS_DEEP,
-            tertiary: Color::from_rgb(132, 42, 114),
-            text_inverse: Color::WHITE,
-            background: Color::from_rgb(18, 9, 20),
-            surface_primary: Color::from_rgb(66, 32, 66),
-            surface_secondary: Color::from_rgb(33, 18, 36),
-            surface_tertiary: Color::from_rgb(24, 12, 27),
-            border: Color::from_rgb(62, 34, 66),
-            border_focus: ACCENT,
-            text_primary: Color::from_rgb(246, 238, 248),
-            text_secondary: Color::from_rgb(174, 148, 180),
-            text_placeholder: Color::from_rgb(118, 94, 124),
-            text_highlight: ACCENT,
-            success: POSITIVE,
-            warning: PENDING,
-            error: NEGATIVE,
-            info: ACCENT,
-            ..DARK_COLORS
-        }
+    let mut colors = ColorsSheet::from_theme(&theme);
+    if dark {
+        // In night mode the UI sits on deep cassis plum; primary controls are rich cassis
+        // berry, and teal (`ACCENT`) is reserved for emphasis.
+        colors.primary = CASSIS;
+        colors.secondary = CASSIS_DEEP;
+        colors.tertiary = Color::from_rgb(132, 42, 114);
+        colors.text_inverse = Color::WHITE;
+        colors.background = Color::from_rgb(18, 9, 20);
+        colors.surface_primary = Color::from_rgb(66, 32, 66);
+        colors.surface_secondary = Color::from_rgb(33, 18, 36);
+        colors.surface_tertiary = Color::from_rgb(24, 12, 27);
+        colors.border = Color::from_rgb(62, 34, 66);
+        colors.border_focus = ACCENT;
+        colors.text_primary = Color::from_rgb(246, 238, 248);
+        colors.text_secondary = Color::from_rgb(174, 148, 180);
+        colors.text_placeholder = Color::from_rgb(118, 94, 124);
+        colors.text_highlight = ACCENT;
+        colors.success = POSITIVE;
+        colors.warning = PENDING;
+        colors.error = NEGATIVE;
+        colors.info = ACCENT;
     } else {
-        ColorsSheet {
-            // In day mode the surfaces are soft lilac-cream and the UI uses deep cassis purple
-            // for primary controls and cards, inverted from night mode.
-            primary: CASSIS_DEEP,
-            secondary: CASSIS,
-            tertiary: Color::from_rgb(90, 26, 78),
-            text_inverse: Color::WHITE,
-            background: Color::from_rgb(247, 242, 248),
-            surface_primary: Color::from_rgb(225, 211, 229),
-            surface_secondary: Color::WHITE,
-            surface_tertiary: Color::from_rgb(238, 229, 241),
-            border: Color::from_rgb(221, 207, 226),
-            border_focus: ACCENT,
-            text_primary: Color::from_rgb(34, 12, 33),
-            text_secondary: Color::from_rgb(112, 84, 114),
-            text_placeholder: Color::from_rgb(156, 134, 158),
-            text_highlight: ACCENT,
-            success: Color::from_rgb(13, 148, 136),
-            warning: Color::from_rgb(217, 119, 6),
-            error: Color::from_rgb(225, 29, 72),
-            info: Color::from_rgb(13, 148, 136),
-            ..LIGHT_COLORS
-        }
-    };
+        // In day mode the surfaces are soft lilac-cream and the UI uses deep cassis purple
+        // for primary controls and cards, inverted from night mode.
+        colors.primary = CASSIS_DEEP;
+        colors.secondary = CASSIS;
+        colors.tertiary = Color::from_rgb(90, 26, 78);
+        colors.text_inverse = Color::WHITE;
+        colors.background = Color::from_rgb(247, 242, 248);
+        colors.surface_primary = Color::from_rgb(225, 211, 229);
+        colors.surface_secondary = Color::WHITE;
+        colors.surface_tertiary = Color::from_rgb(238, 229, 241);
+        colors.border = Color::from_rgb(221, 207, 226);
+        colors.border_focus = ACCENT;
+        colors.text_primary = Color::from_rgb(34, 12, 33);
+        colors.text_secondary = Color::from_rgb(112, 84, 114);
+        colors.text_placeholder = Color::from_rgb(156, 134, 158);
+        colors.text_highlight = ACCENT;
+        colors.success = Color::from_rgb(13, 148, 136);
+        colors.warning = Color::from_rgb(217, 119, 6);
+        colors.error = Color::from_rgb(225, 29, 72);
+        colors.info = Color::from_rgb(13, 148, 136);
+    }
+    colors.apply_to(&mut theme);
     theme
 }
 

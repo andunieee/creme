@@ -31,8 +31,116 @@ pub const PENDING: Color = Color::from_rgb(240, 178, 84);
 /// The logo: a bottle of crème de cassis whose liqueur makes a Liquid wave.
 pub const LOGO: &[u8] = include_bytes!("../assets/logo.svg");
 
+/// The colors the app paints with, read out of the active theme's [`ColorRole`] variables.
+#[derive(Clone)]
+pub struct ColorsSheet {
+    pub primary: Color,
+    pub secondary: Color,
+    pub tertiary: Color,
+    pub success: Color,
+    pub warning: Color,
+    pub error: Color,
+    pub info: Color,
+    pub background: Color,
+    pub surface_primary: Color,
+    pub surface_secondary: Color,
+    pub surface_tertiary: Color,
+    pub surface_inverse: Color,
+    pub surface_inverse_secondary: Color,
+    pub surface_inverse_tertiary: Color,
+    pub border: Color,
+    pub border_focus: Color,
+    pub border_disabled: Color,
+    pub text_primary: Color,
+    pub text_secondary: Color,
+    pub text_placeholder: Color,
+    pub text_inverse: Color,
+    pub text_highlight: Color,
+    pub focus: Color,
+    pub active: Color,
+    pub disabled: Color,
+    pub overlay: Color,
+    pub shadow: Color,
+}
+
+impl ColorsSheet {
+    pub fn from_theme(theme: &Theme) -> Self {
+        Self {
+            primary: theme.color(ColorRole::Primary),
+            secondary: theme.color(ColorRole::Secondary),
+            tertiary: theme.color(ColorRole::Tertiary),
+            success: theme.color(ColorRole::Success),
+            warning: theme.color(ColorRole::Warning),
+            error: theme.color(ColorRole::Error),
+            info: theme.color(ColorRole::Info),
+            background: theme.color(ColorRole::Background),
+            surface_primary: theme.color(ColorRole::SurfacePrimary),
+            surface_secondary: theme.color(ColorRole::SurfaceSecondary),
+            surface_tertiary: theme.color(ColorRole::SurfaceTertiary),
+            surface_inverse: theme.color(ColorRole::SurfaceInverse),
+            surface_inverse_secondary: theme.color(ColorRole::SurfaceInverseSecondary),
+            surface_inverse_tertiary: theme.color(ColorRole::SurfaceInverseTertiary),
+            border: theme.color(ColorRole::Border),
+            border_focus: theme.color(ColorRole::BorderFocus),
+            border_disabled: theme.color(ColorRole::BorderDisabled),
+            text_primary: theme.color(ColorRole::TextPrimary),
+            text_secondary: theme.color(ColorRole::TextSecondary),
+            text_placeholder: theme.color(ColorRole::TextPlaceholder),
+            text_inverse: theme.color(ColorRole::TextInverse),
+            text_highlight: theme.color(ColorRole::TextHighlight),
+            focus: theme.color(ColorRole::Focus),
+            active: theme.color(ColorRole::Active),
+            disabled: theme.color(ColorRole::Disabled),
+            overlay: theme.color(ColorRole::Overlay),
+            shadow: theme.color(ColorRole::Shadow),
+        }
+    }
+
+    /// Writes every color back into the theme's variables.
+    pub fn apply_to(&self, theme: &mut Theme) {
+        let roles = [
+            (ColorRole::Primary, self.primary),
+            (ColorRole::Secondary, self.secondary),
+            (ColorRole::Tertiary, self.tertiary),
+            (ColorRole::Success, self.success),
+            (ColorRole::Warning, self.warning),
+            (ColorRole::Error, self.error),
+            (ColorRole::Info, self.info),
+            (ColorRole::Background, self.background),
+            (ColorRole::SurfacePrimary, self.surface_primary),
+            (ColorRole::SurfaceSecondary, self.surface_secondary),
+            (ColorRole::SurfaceTertiary, self.surface_tertiary),
+            (ColorRole::SurfaceInverse, self.surface_inverse),
+            (
+                ColorRole::SurfaceInverseSecondary,
+                self.surface_inverse_secondary,
+            ),
+            (
+                ColorRole::SurfaceInverseTertiary,
+                self.surface_inverse_tertiary,
+            ),
+            (ColorRole::Border, self.border),
+            (ColorRole::BorderFocus, self.border_focus),
+            (ColorRole::BorderDisabled, self.border_disabled),
+            (ColorRole::TextPrimary, self.text_primary),
+            (ColorRole::TextSecondary, self.text_secondary),
+            (ColorRole::TextPlaceholder, self.text_placeholder),
+            (ColorRole::TextInverse, self.text_inverse),
+            (ColorRole::TextHighlight, self.text_highlight),
+            (ColorRole::Focus, self.focus),
+            (ColorRole::Active, self.active),
+            (ColorRole::Disabled, self.disabled),
+            (ColorRole::Overlay, self.overlay),
+            (ColorRole::Shadow, self.shadow),
+        ];
+        for (role, color) in roles {
+            theme.set_var(role.key(), color);
+        }
+    }
+}
+
 pub fn palette() -> ColorsSheet {
-    get_theme_or_default().read().colors.clone()
+    ColorsSheet::from_theme(&get_theme_or_default().read())
 }
 
 pub fn use_engine() -> Engine {
@@ -422,7 +530,7 @@ impl Component for CopyButton {
             .background(palette().surface_primary)
             .cursor(CursorIcon::Pointer)
             .on_press(move |_| {
-                let _ = Clipboard::set(text.clone());
+                Clipboard::set_text_deferred(text.clone());
                 copied.set(true);
             })
             .child(icon(
@@ -566,7 +674,7 @@ impl Component for QrCard {
                     .background(colors.surface_secondary)
                     .cursor(CursorIcon::Pointer)
                     .on_press(move |_| {
-                        let _ = Clipboard::set(data.clone());
+                        Clipboard::set_text_deferred(data.clone());
                         copied.set(true);
                     })
                     // Whole, so it can be checked against what the payer sees.
