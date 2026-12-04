@@ -586,7 +586,7 @@ impl Component for PayCard {
                 .spacing(14.)
                 .center()
                 .child(HeroMark {
-                    glyph: lucide::circle_check(),
+                    glyph: lucide::check(),
                     color: POSITIVE,
                     mood: Mood::Done,
                 })
@@ -657,7 +657,7 @@ impl Component for PayCard {
         } else {
             failure.map(|error| {
                 status_hero(
-                    lucide::circle_alert(),
+                    lucide::x(),
                     NEGATIVE,
                     Mood::Failed,
                     "Payment failed",

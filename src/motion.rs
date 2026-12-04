@@ -310,11 +310,17 @@ impl Component for HeroMark {
                             .height(Size::px(RING)),
                     ),
             )
-            .child(rect().scale(scale).opacity(opacity).child(icon_badge(
-                self.glyph.clone(),
-                MARK,
-                self.color,
-                self.color.with_a(40),
-            )))
+            // Round like the ring, so the glyph needs no circle of its own.
+            .child(
+                rect()
+                    .scale(scale)
+                    .opacity(opacity)
+                    .width(Size::px(MARK))
+                    .height(Size::px(MARK))
+                    .corner_radius(MARK / 2.)
+                    .background(self.color.with_a(40))
+                    .center()
+                    .child(icon(self.glyph.clone(), MARK * 0.5, self.color)),
+            )
     }
 }

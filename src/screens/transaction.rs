@@ -131,7 +131,7 @@ fn details(
                     .cloned()
             };
             Some(status_hero(
-                lucide::circle_alert(),
+                lucide::x(),
                 NEGATIVE,
                 Mood::Failed,
                 if received {
@@ -154,7 +154,7 @@ fn details(
                 (error, refund) => error.or(refund),
             };
             Some(status_hero(
-                lucide::circle_alert(),
+                lucide::triangle_alert(),
                 PENDING,
                 Mood::Faded,
                 "Payment likely failed",
@@ -184,7 +184,7 @@ fn details(
             ))
         }
         (TxStatus::Done, _) if saw_waiting => Some(status_hero(
-            lucide::circle_check(),
+            lucide::check(),
             POSITIVE,
             Mood::Done,
             match (tx.kind.incoming(), tx.kind.cassis()) {
