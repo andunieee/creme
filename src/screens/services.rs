@@ -176,15 +176,13 @@ impl Component for Services {
                     .content(Content::flex())
                     .cross_align(Alignment::center())
                     .child(rect().width(Size::flex(1.)).child(heading("Contacts")))
-                    .maybe(all.len() > SHOWN, |el| {
-                        el.child(
-                            label()
-                                .font_size(13.)
-                                .color(ACCENT)
-                                .text("Edit pins")
-                                .on_press(move |_| editing.set(true)),
-                        )
-                    }),
+                    .child(
+                        label()
+                            .font_size(13.)
+                            .color(ACCENT)
+                            .text("Edit")
+                            .on_press(move |_| editing.set(true)),
+                    ),
             )
             .child(
                 rect()
@@ -204,7 +202,7 @@ impl Component for Services {
     }
 }
 
-/// Every service, each pinned to the home screen or not.
+/// Every service, each pinned to the home screen or not, and a way to delete it.
 #[derive(PartialEq)]
 struct PinSheet {
     services: Vec<ServiceView>,
@@ -221,8 +219,10 @@ impl Component for PinSheet {
         let rows = self.services.iter().map(|service| {
             let name = title(service);
             let pinned = service.pinned;
-            let uri = service.uri.clone();
-            let engine = engine.clone();
+            let pin_uri = service.uri.clone();
+            let delete_uri = service.uri.clone();
+            let pin_engine = engine.clone();
+            let delete_engine = engine.clone();
             rect()
                 .key(service.uri.clone())
                 .horizontal()
@@ -231,12 +231,6 @@ impl Component for PinSheet {
                 .padding((8., 0.))
                 .spacing(12.)
                 .cross_align(Alignment::center())
-                .cursor(CursorIcon::Pointer)
-                .on_press(move |_| {
-                    if engine.pin_service(&uri, !pinned).is_ok() {
-                        bump(refresh);
-                    }
-                })
                 .child(avatar(&name, service.icon.as_deref(), 36.))
                 .child(
                     label()
@@ -246,11 +240,32 @@ impl Component for PinSheet {
                         .text_overflow(TextOverflow::Ellipsis)
                         .text(name),
                 )
-                .child(if pinned {
-                    icon(lucide::pin(), 20., ACCENT)
-                } else {
-                    icon(lucide::pin_off(), 20., colors.text_secondary)
-                })
+                .child(
+                    rect()
+                        .padding(6.)
+                        .cursor(CursorIcon::Pointer)
+                        .on_press(move |_| {
+                            if pin_engine.pin_service(&pin_uri, !pinned).is_ok() {
+                                bump(refresh);
+                            }
+                        })
+                        .child(if pinned {
+                            icon(lucide::pin(), 20., ACCENT)
+                        } else {
+                            icon(lucide::pin_off(), 20., colors.text_secondary)
+                        }),
+                )
+                .child(
+                    rect()
+                        .padding(6.)
+                        .cursor(CursorIcon::Pointer)
+                        .on_press(move |_| {
+                            if delete_engine.delete_service(&delete_uri).is_ok() {
+                                bump(refresh);
+                            }
+                        })
+                        .child(icon(lucide::trash_2(), 20., NEGATIVE)),
+                )
                 .into_element()
         });
 
@@ -259,7 +274,7 @@ impl Component for PinSheet {
                 label()
                     .font_size(18.)
                     .font_weight(FontWeight::BOLD)
-                    .text("Pinned services"),
+                    .text("Edit contacts"),
             )
             .child(
                 ScrollView::new()

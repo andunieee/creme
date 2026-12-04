@@ -71,6 +71,21 @@ impl Engine {
             .map_err(|e| e.to_string())
     }
 
+    /// Forget the service at `uri`: its sessions and what it said of itself. Payments made in
+    /// them stay, without their session.
+    pub fn delete_service(&self, uri: &str) -> Result<(), String> {
+        let db = &self.0.db;
+        let sessions = db.cop_sessions().all().map_err(|e| e.to_string())?;
+        db.write(|tx| {
+            for session in sessions.into_iter().filter(|s| s.uri == uri) {
+                tx.cop_sessions().delete(session.id)?;
+            }
+            tx.cop_servers().delete(CopServerUri(uri.to_owned()))?;
+            Ok::<_, orangedb::Error>(())
+        })
+        .map_err(|e| e.to_string())
+    }
+
     /// Keep what the server at `uri` said of itself, fetching its icon if it is new.
     pub async fn note_server(
         &self,
