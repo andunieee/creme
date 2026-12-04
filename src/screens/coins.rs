@@ -105,8 +105,8 @@ impl Component for CoinMark {
     }
 }
 
-/// Whether `coin` is confirmed, its block opening `explorer`, and how it came.
-fn coin_state(coin: &CoinView, explorer: String) -> Rect {
+/// Whether `coin` is confirmed, in which block, and how it came.
+fn coin_state(coin: &CoinView) -> Rect {
     let colors = palette();
     let came_as = if coin.change {
         format!("Change, address #{}", coin.index)
@@ -114,22 +114,8 @@ fn coin_state(coin: &CoinView, explorer: String) -> Rect {
         format!("Payment, address #{}", coin.index)
     };
     let confirmation = match coin.height {
-        Some(height) => rect()
-            .horizontal()
-            .child(label().font_size(14.).text("Confirmed in block "))
-            .child(
-                rect()
-                    .cursor(CursorIcon::Pointer)
-                    .on_press(move |_| open_url(explorer.clone()))
-                    .child(
-                        label()
-                            .font_size(14.)
-                            .font_weight(FontWeight::BOLD)
-                            .color(ACCENT)
-                            .text(fmt::group_thousands(height.into())),
-                    ),
-            ),
-        None => rect().child(label().font_size(14.).text("Unconfirmed")),
+        Some(height) => format!("Confirmed in block {}", fmt::group_thousands(height.into())),
+        None => "Unconfirmed".to_owned(),
     };
     rect()
         .horizontal()
@@ -148,7 +134,7 @@ fn coin_state(coin: &CoinView, explorer: String) -> Rect {
                 .width(Size::flex(1.))
                 .spacing(2.)
                 .cross_align(Alignment::end())
-                .child(confirmation)
+                .child(label().font_size(14.).text(confirmation))
                 .child(
                     label()
                         .font_size(12.)
@@ -191,10 +177,19 @@ impl Component for CoinPills {
             .iter()
             .find(|c| Some(&c.outpoint) == current.as_ref())
             .map(|c| {
-                card(vec![
-                    kv_row("Amount", fmt::sats(c.amount_sat)),
-                    coin_state(c, engine.explorer_output_url(&c.outpoint)),
-                ])
+                let explorer = engine.explorer_output_url(&c.outpoint);
+                rect()
+                    .width(Size::fill())
+                    .spacing(8.)
+                    .child(card(vec![
+                        kv_row("Amount", fmt::sats(c.amount_sat)),
+                        coin_state(c),
+                    ]))
+                    .child(
+                        wide_button("View on liquid.network")
+                            .outline()
+                            .on_press(move |_| open_url(explorer.clone())),
+                    )
             });
 
         let shown = pills(
