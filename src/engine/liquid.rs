@@ -47,7 +47,7 @@ use super::store::{Db, HtlcStep, HtlcTx, HtlcTxId, unix_now};
 const SEND_FEE_RATE: f32 = 100.0;
 /// Fee rate of HTLC lockups, claims and refunds: the one `cassis-liquid` prices them at, so the
 /// smallest HTLC a payee announces still pays its claim.
-const HTLC_FEE_RATE: f32 = 200.0;
+const HTLC_FEE_RATE: f32 = 100.0;
 /// Derivation path of the HTLC claim (and refund) key, as `cassis-liquid` has it.
 const CLAIM_KEY_PATH: &str = "m/1037'/0";
 /// Liquid blocks land about every minute.
@@ -58,7 +58,7 @@ const TESTNET_PROPAGATION_WAIT_SECS: u64 = 5;
 /// Weight of an HTLC claim before its HTLC input's witness, and the dust of its lockup: see
 /// `cassis-liquid`, whose smallest HTLC this wallet announces too.
 const CLAIM_TX_WEIGHT: usize = 218 * 4 + 8 - (24 + 32) * 4;
-const LOCKUP_DUST_SATS: u64 = (78 + 67) * 3;
+const LOCKUP_DUST_SATS: u64 = (78_u64 + 67).div_ceil(10);
 
 /// Which Liquid the wallet is on, and where it reads the chain.
 #[derive(Clone, Debug, PartialEq)]
@@ -686,7 +686,7 @@ impl LiquidWallet {
     }
 
     /// The smallest HTLC worth locking to this wallet: its claim fee, plus dust.
-    fn min_lock_sats(&self) -> u64 {
+    pub(crate) fn min_lock_sats(&self) -> u64 {
         let spec = HtlcSpec::build(&Bytes32([0; 32]), self.claim_pk, self.claim_pk, u32::MAX);
         let weight = CLAIM_TX_WEIGHT + spec.max_weight_to_satisfy(true);
         let fee = (weight.div_ceil(4) as f32 * HTLC_FEE_RATE / 1000.0).ceil() as u64;
@@ -919,8 +919,8 @@ mod tests {
 
     #[test]
     fn smallest_htlc_matches_cassis_liquid() {
-        // A 394 vbyte claim at 0.2 sat/vbyte, and 435 sats of dust, as `cassis-liquid` has it.
-        assert_eq!(wallet("min").min_lock_sats(), 79 + 435);
+        // A 394 vbyte claim at 0.1 sat/vbyte, and 15 sats of dust, as `cassis-liquid` has it.
+        assert_eq!(wallet("min").min_lock_sats(), 40 + 15);
     }
 
     #[tokio::test]

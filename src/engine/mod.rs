@@ -205,6 +205,11 @@ impl Engine {
         &self.0.wallet.chain
     }
 
+    /// The smallest amount an invoice can ask for: less would not be worth claiming on Liquid.
+    pub fn min_receive_sats(&self) -> u64 {
+        self.0.wallet.min_lock_sats()
+    }
+
     /// The twelve words that recover the wallet.
     pub fn recovery_phrase(&self) -> String {
         self.0

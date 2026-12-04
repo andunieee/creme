@@ -621,6 +621,10 @@ impl Engine {
         peer: Option<String>,
         note: Option<String>,
     ) -> Result<Invoice, String> {
+        let min = self.min_receive_sats();
+        if amount_sat < min {
+            return Err(format!("The amount must be at least {min} sats."));
+        }
         let engine = self.clone();
         self.run(async move {
             let expires_at = unix_now() + expires_in.unwrap_or(15 * 60).clamp(60, 24 * 3600);

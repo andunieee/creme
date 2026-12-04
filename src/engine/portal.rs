@@ -478,7 +478,7 @@ impl PortalFlow {
     }
 
     async fn redraw(&mut self, ask: &Ask, status: Status) -> Result<(), String> {
-        let new = page(ask, &status);
+        let new = page(ask, &status, self.engine.min_receive_sats());
         let messages = match &self.page {
             Some(old) => vtree::diff(old, &new),
             None => vtree::render(&new),
@@ -558,7 +558,10 @@ impl PortalFlow {
                             Ok(sats) => sats,
                             Err(error) => return self.fail(error, &mut lines).await,
                         };
-                        self.engine.link_invoice(&ask, sats, None).await?
+                        match self.engine.link_invoice(&ask, sats, None).await {
+                            Ok(invoice) => invoice,
+                            Err(error) => return self.fail(error, &mut lines).await,
+                        }
                     }
                 };
                 self.send_invoice(&invoice).await?;
@@ -728,8 +731,8 @@ const IN_SATS: &str = "string(s.pay.amount).replace(',', '.').matches('^[0-9]*[.
     ? '≈ ' + string(int(double(string(s.pay.amount).replace(',', '.')) * s.rate + 0.5)) + ' sat' \
     : ''";
 
-/// The page of a custom amount flow.
-fn page(ask: &Ask, status: &Status) -> vtree::Node {
+/// The page of a custom amount flow, for at least `min_sats`.
+fn page(ask: &Ask, status: &Status, min_sats: u64) -> vtree::Node {
     let status = match status {
         Status::None => None,
         Status::Error(error) => Some(notice("status").variant("failure").text(error.as_str())),
@@ -782,6 +785,7 @@ fn page(ask: &Ask, status: &Status) -> vtree::Node {
                 .bind("pay.amount"),
         )
         .children(ask.currency.map(|_| text("sats").text(cel(IN_SATS))))
+        .child(text("minimum").text(format!("At least {min_sats} sats.")))
         .children(
             ask.note
                 .then(|| input("note").label("Note (optional)").bind("pay.note")),

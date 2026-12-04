@@ -131,17 +131,35 @@ impl Component for CassisReceive {
             }
         });
 
+        // Less is not worth claiming, so no invoice asks for it.
+        let min_sats = engine.min_receive_sats();
         let typed = fiat_text.read().trim().to_owned();
         let (link_amount, amount_error) = match (payer_chooses(), in_fiat()) {
             (true, _) => (None, None),
-            (false, false) => ((amount() > 0).then(|| Amount::Sats(amount())), None),
+            (false, false) => match amount() {
+                0 => (None, None),
+                sats if sats < min_sats => {
+                    (None, Some(format!("At least {}", fmt::sats(min_sats))))
+                }
+                sats => (Some(Amount::Sats(sats)), None),
+            },
             (false, true) => match fmt::parse_fiat(&typed, currency()) {
                 Some(value) => ((value > 0.).then(|| Amount::Fiat(value, currency())), None),
-                None if currency().decimals() == 0 => (None, Some("Enter a whole number of yen")),
-                None => (None, Some("Enter an amount, up to 2 decimals")),
+                None if currency().decimals() == 0 => {
+                    (None, Some("Enter a whole number of yen".to_owned()))
+                }
+                None => (None, Some("Enter an amount, up to 2 decimals".to_owned())),
             },
         };
-        let valid = payer_chooses() || link_amount.is_some();
+        // What the fiat amount is in sats at the price of now, once it is known.
+        let fiat_sats = match (link_amount, &*price.state().read()) {
+            (Some(Amount::Fiat(value, _)), FutureState::Fulfilled(Some(Ok(price)))) => {
+                Some((value / *price * 100_000_000.).round() as u64)
+            }
+            _ => None,
+        };
+        let valid = payer_chooses()
+            || (link_amount.is_some() && !fiat_sats.is_some_and(|sats| sats < min_sats));
 
         let create = {
             let engine = engine.clone();
@@ -174,27 +192,31 @@ impl Component for CassisReceive {
 
         match stage.read().clone() {
             Stage::Asking => {
-                let fiat_hint = match (amount_error, link_amount, &*price.state().read()) {
-                    (Some(error), _, _) => Some((error.to_owned(), NEGATIVE)),
-                    (
-                        None,
-                        Some(Amount::Fiat(value, _)),
-                        FutureState::Fulfilled(Some(Ok(price))),
-                    ) => Some((
-                        format!(
-                            "≈ {} (converted when paid)",
-                            fmt::sats((value / price * 100_000_000.).round() as u64),
-                        ),
+                let hint = match (amount_error, link_amount, fiat_sats, &*price.state().read()) {
+                    (Some(error), ..) => Some((error, NEGATIVE)),
+                    (None, _, Some(sats), _) if sats < min_sats => Some((
+                        format!("≈ {}, at least {}", fmt::sats(sats), fmt::sats(min_sats)),
+                        NEGATIVE,
+                    )),
+                    (None, _, Some(sats), _) => Some((
+                        format!("≈ {} (converted when paid)", fmt::sats(sats)),
                         colors.text_secondary,
                     )),
-                    (None, Some(Amount::Fiat(..)), FutureState::Fulfilled(Some(Err(e)))) => {
+                    (None, Some(Amount::Fiat(..)), _, FutureState::Fulfilled(Some(Err(e)))) => {
                         Some((format!("Exchange rate unavailable: {e}"), NEGATIVE))
                     }
-                    (None, Some(Amount::Fiat(..)), _) => {
+                    (None, Some(Amount::Fiat(..)), ..) => {
                         Some(("Fetching exchange rate…".to_owned(), colors.text_secondary))
                     }
                     _ => None,
                 };
+                let hint = hint.map(|(text, color)| {
+                    paragraph()
+                        .width(Size::fill())
+                        .font_size(12.)
+                        .color(color)
+                        .span(text)
+                });
                 rect()
                     .width(Size::fill())
                     .spacing(16.)
@@ -224,14 +246,8 @@ impl Component for CassisReceive {
                             presets: FIAT_PRESETS,
                             in_fiat: Some(in_fiat),
                         })
-                        .maybe_child(fiat_hint.map(|(text, color)| {
-                            paragraph()
-                                .width(Size::fill())
-                                .font_size(12.)
-                                .color(color)
-                                .span(text)
-                        }))
                     })
+                    .maybe_child((!payer_chooses()).then_some(hint).flatten())
                     .child(
                         Input::new(memo)
                             .width(Size::fill())
