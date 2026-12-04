@@ -175,7 +175,7 @@ impl Component for Services {
                     .width(Size::fill())
                     .content(Content::flex())
                     .cross_align(Alignment::center())
-                    .child(rect().width(Size::flex(1.)).child(heading("Services")))
+                    .child(rect().width(Size::flex(1.)).child(heading("Contacts")))
                     .maybe(all.len() > SHOWN, |el| {
                         el.child(
                             label()
