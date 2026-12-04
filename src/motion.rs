@@ -92,7 +92,9 @@ pub struct Appear {
 
 impl Component for Appear {
     fn render(&self) -> impl IntoElement {
-        let run = self.run && !use_still();
+        // Out of the `&&`, so the hook runs on every render.
+        let still = use_still();
+        let run = self.run && !still;
         let delay = self.delay;
         let total = delay + APPEAR_MS;
         let anim = use_animation(move |conf| {
