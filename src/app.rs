@@ -226,6 +226,9 @@ impl Component for Shell {
     fn render(&self) -> impl IntoElement {
         let colors = palette();
         let insets = crate::insets::use_insets();
+        // For the overlays, which cover the window past the padding they are kept clear by here.
+        let mut shared_insets = use_provide_context(|| State::create(insets));
+        shared_insets.set_if_modified(insets);
         let mut width = use_state(|| 0f32);
         let wide = width() >= SIDEBAR_FROM;
         let pan = crate::insets::use_keyboard_pan(insets);

@@ -7,6 +7,7 @@ use crate::{
     app::Route,
     engine::{Currency, Engine, TxKind, TxStatus, TxView},
     fmt,
+    insets::Insets,
     motion::{
         Appear, Bottle, HeroMark, Mood, STAGGER_MS, ease_out, shake, span, start, time, use_still,
     },
@@ -1416,6 +1417,10 @@ pub fn tx_list(txs: &[TxView], intro: bool) -> Rect {
 /// A dimmed overlay over the window with `content` near its bottom: the wallet's own screens that
 /// a page cannot imitate (payments). Taps on the dim part do nothing.
 pub fn overlay(content: impl Into<Element>) -> Rect {
+    // It covers the whole window, system bars included, so it keeps its content clear of them.
+    let insets = try_consume_context::<State<Insets>>()
+        .map(|insets| *insets.read())
+        .unwrap_or_default();
     rect()
         .layer(Layer::Overlay)
         .position(Position::new_global().top(0.).left(0.))
@@ -1423,7 +1428,12 @@ pub fn overlay(content: impl Into<Element>) -> Rect {
         .height(Size::window_percent(100.))
         .main_align(Alignment::end())
         .cross_align(Alignment::center())
-        .padding(12.)
+        .padding((
+            12. + insets.top,
+            12. + insets.right,
+            12. + insets.bottom,
+            12. + insets.left,
+        ))
         .background(CASSIS_DEEP.with_a(200))
         .child(content)
 }
