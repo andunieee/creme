@@ -83,6 +83,8 @@ pub struct ChainStep {
     /// What it moved in or out of the wallet, fee included.
     pub net_sat: i64,
     pub confirmed: bool,
+    /// Where to see it, on liquid.network.
+    pub explorer: String,
 }
 
 /// A transaction with everything the wallet knows of it, for its own screen.
@@ -221,12 +223,12 @@ impl Engine {
     }
 
     fn explorer(&self, txid: &str) -> String {
-        let path = if self.chain().is_mainnet() {
-            "liquid"
+        let network = if self.chain().is_mainnet() {
+            ""
         } else {
-            "liquidtestnet"
+            "/testnet"
         };
-        format!("https://blockstream.info/{path}/tx/{txid}")
+        format!("https://liquid.network{network}/tx/{txid}")
     }
 
     /// Every transaction, newest first.
@@ -347,6 +349,7 @@ impl Engine {
                     step: step_label(row.step),
                     net_sat: tx.as_ref().map_or(0, |tx| engine.0.wallet.net_sat(tx)),
                     confirmed: tx.as_ref().is_some_and(|tx| tx.height.is_some()),
+                    explorer: engine.explorer(&row.txid.0),
                     txid: row.txid.0,
                 });
             }
@@ -398,11 +401,6 @@ impl Engine {
     /// Where to see the output `outpoint` (`txid:vout`) of a chain transaction, on liquid.network.
     pub fn explorer_output_url(&self, outpoint: &str) -> String {
         let (txid, vout) = outpoint.split_once(':').unwrap_or((outpoint, "0"));
-        let network = if self.chain().is_mainnet() {
-            ""
-        } else {
-            "/testnet"
-        };
-        format!("https://liquid.network{network}/tx/{txid}#vout={vout}")
+        format!("{}#vout={vout}", self.explorer(txid))
     }
 }

@@ -294,6 +294,7 @@ fn details(
                         .chain
                         .iter()
                         .map(|step| {
+                            let explorer = step.explorer.clone();
                             rect()
                                 .width(Size::fill())
                                 .child(kv_row(
@@ -317,11 +318,20 @@ fn details(
                                     ),
                                 ))
                                 .child(
-                                    label()
-                                        .font_size(12.)
-                                        .color(colors.text_secondary)
+                                    rect()
+                                        .horizontal()
+                                        .spacing(4.)
+                                        .cross_align(Alignment::center())
                                         .margin((0., 0., 10., 0.))
-                                        .text(fmt::short(&step.txid)),
+                                        .cursor(CursorIcon::Pointer)
+                                        .on_press(move |_| open_url(explorer.clone()))
+                                        .child(
+                                            label()
+                                                .font_size(12.)
+                                                .color(ACCENT)
+                                                .text(fmt::short(&step.txid)),
+                                        )
+                                        .child(icon(lucide::external_link(), 12., ACCENT)),
                                 )
                         })
                         .collect(),
