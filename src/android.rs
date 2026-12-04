@@ -2,28 +2,27 @@
 
 use std::sync::{Mutex, OnceLock};
 
-use freya::prelude::{GlobalContexts, LaunchProxy, RendererContext};
-use freya_winit::renderer::NativeEvent;
+use freya::prelude::{GlobalContexts, LaunchHandle, RendererContext};
 use futures::channel::oneshot;
 use jni::{
     EnvUnowned, JavaVM, jni_sig, jni_str,
     objects::{JByteArray, JObject, JString},
     strings::JNIStr,
 };
-use winit::{event_loop::EventLoopProxy, platform::android::activity::AndroidApp};
+use winit::platform::android::activity::AndroidApp;
 
-static PROXY: OnceLock<EventLoopProxy<NativeEvent>> = OnceLock::new();
+static HANDLE: OnceLock<LaunchHandle> = OnceLock::new();
 /// Where the picture the user picks goes, while the picker is open.
 static PICKED: Mutex<Option<oneshot::Sender<Option<Vec<u8>>>>> = Mutex::new(None);
 
-pub fn install_proxy(proxy: EventLoopProxy<NativeEvent>) {
-    let _ = PROXY.set(proxy);
+pub fn install_handle(handle: LaunchHandle) {
+    let _ = HANDLE.set(handle);
 }
 
 /// Runs `callback` on the renderer thread, where Freya state can be mutated.
 pub fn post_to_ui(callback: impl FnOnce(&mut RendererContext) + 'static) {
-    if let Some(proxy) = PROXY.get() {
-        let _ = LaunchProxy(proxy.clone()).post_callback(callback);
+    if let Some(handle) = HANDLE.get() {
+        let _ = handle.post_callback(callback);
     }
 }
 

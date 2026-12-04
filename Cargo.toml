@@ -69,7 +69,7 @@ objc2-foundation = { version = "0.3", default-features = false, features = [
 android_logger = "0.15"
 jni = "0.22"
 rqrr = { version = "0.11", default-features = false }
-winit = { version = "0.30.12", features = ["android-native-activity", "rwh_06"] }
+winit = { version = "0.31.0-beta.4", features = ["android-native-activity"] }
 
 [dev-dependencies]
 rqrr = { version = "0.11", default-features = false }
