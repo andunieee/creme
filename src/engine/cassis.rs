@@ -15,6 +15,8 @@ use cassis_core::{
     sats_for_msat,
 };
 use cassis_node::node::{PayRoute, RouteFinder};
+use freya_cop::CopUri;
+use iroh::PublicKey;
 use serde_json::Value;
 
 use super::{
@@ -45,6 +47,12 @@ pub struct PaymentOffer {
 }
 
 impl PaymentOffer {
+    /// Refuse an invoice that pays another payee than the one the link at `uri` names, as a gateway
+    /// could send its own (section 5.5.4 of Cassis's `SPEC.md`).
+    pub fn check_payee(&self, uri: &CopUri) -> Result<(), String> {
+        check_payee(uri, self.invoice.receiver.payee())
+    }
+
     pub fn payment_hash(&self) -> String {
         self.invoice.body.payment_hash.to_string()
     }
@@ -110,6 +118,16 @@ impl PaymentOffer {
     /// The invoice as it was sent, indented.
     pub fn json(&self) -> String {
         serde_json::to_string_pretty(&self.invoice).unwrap_or_default()
+    }
+}
+
+fn check_payee(uri: &CopUri, payee: &PublicKey) -> Result<(), String> {
+    let named: Option<PublicKey> = uri.params.get("payee").and_then(|key| key.parse().ok());
+    match named {
+        Some(named) if named != *payee => {
+            Err("This invoice pays someone else than the link says: it was refused.".into())
+        }
+        _ => Ok(()),
     }
 }
 
@@ -708,6 +726,17 @@ impl Engine {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn refuses_invoices_of_another_payee_than_the_links() {
+        let key = |byte: u8| cassis_core::offline::endpoint_public_key(&[byte; 32]);
+        let link = |params: &str| CopUri::parse(&format!("cop://{}{params}", key(1))).unwrap();
+        let gateway = link(&format!("#payee={}&amount_msat=21000", key(2)));
+        assert!(check_payee(&gateway, &key(2)).is_ok());
+        assert!(check_payee(&gateway, &key(1)).is_err());
+        assert!(check_payee(&link(""), &key(1)).is_ok());
+        assert!(check_payee(&link("#payee=table+4"), &key(1)).is_ok());
+    }
 
     #[test]
     fn normalizes_relays() {

@@ -2,7 +2,7 @@ use std::{cell::RefCell, pin::pin, rc::Rc, time::Duration};
 
 use crate::skin::CremeSkin;
 use freya::{icons::lucide, prelude::*, router::RouterContext};
-use freya_cop::{CopEvent, CopSession, CopView, InvoiceOffer, InvoiceRequest, Mode};
+use freya_cop::{CopEvent, CopSession, CopUri, CopView, InvoiceOffer, InvoiceRequest, Mode};
 use futures::future::{Either, select};
 
 use crate::{
@@ -246,7 +246,8 @@ impl Component for OrderScreen {
             let (engine, session) = (engine.clone(), session.clone());
             move |event: CopEvent| {
                 remember(&engine, &session.borrow());
-                handle_event(&engine, sheet, event);
+                let uri = session.borrow().uri().clone();
+                handle_event(&engine, sheet, uri, event);
             }
         };
 
@@ -338,12 +339,13 @@ fn remember(engine: &Engine, session: &CopSession) {
     let _ = engine.db().cop_sessions().upsert(&stored);
 }
 
-fn handle_event(engine: &Engine, mut sheet: State<Option<Sheet>>, event: CopEvent) {
+fn handle_event(engine: &Engine, mut sheet: State<Option<Sheet>>, uri: CopUri, event: CopEvent) {
     match event {
         CopEvent::Invoice(InvoiceOffer { invoice }) => {
             let engine = engine.clone();
             spawn(async move {
-                match engine.offer(invoice).await {
+                let offer = engine.offer(invoice).await;
+                match offer.and_then(|offer| offer.check_payee(&uri).map(|()| offer)) {
                     Ok(offer) => sheet.set(Some(Sheet::Pay { offer })),
                     Err(e) => sheet.set(Some(Sheet::Message(Err(e)))),
                 }
