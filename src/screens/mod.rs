@@ -1,4 +1,5 @@
 mod coins;
+mod gateway;
 mod order;
 mod pay;
 mod receive;
@@ -10,6 +11,7 @@ mod transactions;
 mod wallet;
 
 pub use coins::*;
+pub use gateway::*;
 pub use order::*;
 pub use pay::*;
 pub use receive::*;

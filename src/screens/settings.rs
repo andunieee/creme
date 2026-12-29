@@ -5,7 +5,7 @@ use crate::{
     engine::{Currency, Identity, normalize_relay},
     motion::Motion,
     picture,
-    screens::avatar,
+    screens::{GatewaySettings, avatar},
     ui::*,
 };
 
@@ -76,6 +76,7 @@ impl Component for SettingsScreen {
                             .child(segmented(currency, &Currency::ALL.map(|c| (c, c.code())))),
                     )
                     .child(section("Identity", IdentitySettings))
+                    .child(section("Get paid while closed", GatewaySettings))
                     .child(section(
                         "Recovery phrase",
                         rect()

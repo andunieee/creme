@@ -34,7 +34,7 @@ impl Engine {
         let mut seen = HashSet::new();
         let mut services = Vec::new();
         for session in sessions {
-            if !seen.insert(session.uri.clone()) {
+            if !seen.insert(session.uri.clone()) || self.is_gateway_management(&session.uri) {
                 continue;
             }
             let server = db

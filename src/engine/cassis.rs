@@ -14,7 +14,7 @@ use cassis_core::{
     routing::{HopId, RouteAnnouncement},
     sats_for_msat,
 };
-use cassis_wallet::node::{PayRoute, RouteFinder};
+use cassis_node::node::{PayRoute, RouteFinder};
 use serde_json::Value;
 
 use super::{
@@ -67,10 +67,9 @@ impl PaymentOffer {
             fields.push(("Gateway".into(), gateway.to_string()));
         }
         if let InvoiceReceiver::Delegated(delegated) = receiver {
-            fields.push((
-                "Preimage server".into(),
-                delegated.preimage_server.to_string(),
-            ));
+            for server in &delegated.payee_authorization.preimage_servers {
+                fields.push(("Preimage server".into(), server.to_string()));
+            }
         }
         fields.push(("Payment hash".into(), body.payment_hash.to_string()));
         fields.push(("Amount".into(), format!("{} msat", body.amount_msat)));
@@ -182,8 +181,8 @@ fn route_hop(hop: &RouteAnnouncement) -> RouteHop {
         node: hop.node_pubkey.to_hex(),
         from: hop.from.0.clone(),
         to: hop.to.0.clone(),
-        fee_base_msat: hop.fee_base_msat,
-        fee_ppm: hop.fee_ppm,
+        fee_base_msat: hop.conditional_incoming_fee_msat,
+        fee_ppm: hop.conditional_relative_fee_ppm,
         name: None,
     }
 }
@@ -220,6 +219,16 @@ fn name_routers(inner: Arc<Inner>, payment_hash: String, route: Vec<RouteAnnounc
         }
         let _ = inner.save_payment(&row);
     });
+}
+
+/// What paying `amount_msat` over `route` adds to it: what is locked, and what routers keep of
+/// their upfront fees.
+fn route_fee_msat(route: &PayRoute, amount_msat: u64) -> u64 {
+    let upfront = route
+        .hops
+        .iter()
+        .map(|h| h.upfront_always_outgoing_fee_msat);
+    route.cost_msat().saturating_sub(amount_msat) + upfront.sum::<u64>()
 }
 
 fn hash_bytes(hex: &str) -> Option<[u8; 32]> {
@@ -368,9 +377,7 @@ impl Engine {
                                 ..route_hop(hop)
                             })
                             .collect(),
-                        fee_msat: route
-                            .cost_msat()
-                            .saturating_sub(offer.invoice.body.amount_msat),
+                        fee_msat: route_fee_msat(&route, offer.invoice.body.amount_msat),
                         route,
                     }),
                     Err(error) if found.is_empty() => return Err(error),
@@ -447,7 +454,7 @@ impl Engine {
                     engine
                         .0
                         .node
-                        .pay_with_route(&offer.invoice, &network, &route)
+                        .pay_with_route(&offer.invoice, &network, &engine.relays(), &route)
                         .await
                 }
                 Err(error) => Err(error),
@@ -668,7 +675,7 @@ impl Engine {
                     .node
                     .db()
                     .transactions()
-                    .get(cassis_wallet::db::TransactionHash(hash))
+                    .get(cassis_node::db::TransactionHash(hash))
                     .ok()
                     .flatten()
                     .is_some()

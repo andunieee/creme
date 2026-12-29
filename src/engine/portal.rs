@@ -26,10 +26,8 @@
 //! who reconnects gets the same invoice and page back. One who asks to resume (`force_resume`) a
 //! flow it does not know, as after a restart, is told `session_not_found`.
 //!
-//! TODO: the other way to receive, a gateway invoice. When a gateway and a preimage server are set
-//! in the settings (as iroh URIs), have the gateway issue the invoice (the simple flow of
-//! `../cassis/cassis-gateway`, with the payee online, not the delegated one), so a payer can pay it
-//! when the wallet is not reachable.
+//! The other way to be paid, through a gateway while the wallet is closed, is in
+//! [`super::gateway`].
 
 use std::{collections::BTreeMap, time::Duration};
 

@@ -6,14 +6,17 @@
 
 mod cassis;
 mod coins;
+mod gateway;
 mod invoice;
 mod liquid;
+mod offline;
 mod portal;
 mod prefs;
 mod price;
 mod services;
 pub mod store;
 mod transactions;
+mod upgrade;
 mod uri;
 
 use std::{
@@ -24,12 +27,14 @@ use std::{
     time::Duration,
 };
 
-use cassis_wallet::{Home, Node, NodeConfig};
+use cassis_node::{Node, NodeConfig};
+use cassis_wallet::Home;
 use liquid::LiquidWallet;
 use store::Db;
 
 pub use cassis::{PaidInvoice, PaymentNotes, PaymentOffer, RouteOption, Routes, normalize_relay};
 pub use coins::{CoinView, LockedHtlcView, WalletCoins};
+pub use gateway::{Asked, GatewayAccount, Providers, link as gateway_link};
 pub use liquid::{Chain, SendAmount, SendPreview};
 pub use portal::{Amount, Identity, LinkTerms};
 pub use price::Currency;
@@ -54,6 +59,7 @@ struct Inner {
     portal: tokio::sync::OnceCell<iroh::Endpoint>,
     /// The flows the portal remembers, by their session, see [`portal`].
     portal_sessions: Mutex<HashMap<String, portal::Session>>,
+    offline: offline::Offline,
     /// The last error syncing with the chain, until a sync works.
     sync_error: Mutex<Option<String>>,
     /// Told when the wallet changed on its own, see [`Engine::changes`].
@@ -118,6 +124,7 @@ impl Engine {
             None,
         )?;
         engine.0.runtime.spawn(engine.clone().open_portal());
+        engine.0.runtime.spawn(engine.clone().offline_upkeep());
         engine.spawn_upkeep();
         Ok(engine)
     }
@@ -145,7 +152,10 @@ impl Engine {
 
         let db = store::open(&dir.join("creme.redb"))?;
         // The node's keys and the wallet's coins come from the same phrase.
-        let home = Home::open(Some(dir.join("cassis")))?;
+        let cassis_dir = dir.join("cassis");
+        upgrade::prepare(&cassis_dir)?;
+        let home = Home::open(Some(cassis_dir.clone()))?;
+        upgrade::finish(&cassis_dir, &home.db)?;
         let phrase = home.config.mnemonic.clone();
         let seed = bip39::Mnemonic::parse(&phrase)
             .map_err(|e| format!("recovery phrase: {e}"))?
@@ -162,7 +172,7 @@ impl Engine {
                 db: home.db.clone(),
                 span: tracing::info_span!("creme"),
                 serve: true,
-                settle_interval: cassis_wallet::DEFAULT_SETTLE_INTERVAL,
+                settle_interval: cassis_node::DEFAULT_SETTLE_INTERVAL,
             },
             Vec::new(),
         ))?;
@@ -179,6 +189,7 @@ impl Engine {
             wallet,
             portal: tokio::sync::OnceCell::new(),
             portal_sessions: Mutex::default(),
+            offline: offline::Offline::default(),
             sync_error: Mutex::default(),
             // One is enough: what changed is read again whole.
             changes: async_channel::bounded(1),

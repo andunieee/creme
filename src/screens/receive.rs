@@ -3,7 +3,7 @@ use freya::prelude::*;
 use crate::{
     engine::{Amount, Currency, LinkTerms},
     fmt,
-    screens::avatar,
+    screens::{GatewayReceive, avatar},
     ui::*,
 };
 
@@ -13,6 +13,9 @@ const FIAT_PRESETS: &[u64] = &[5, 10, 20];
 /// Which way to be paid.
 #[derive(Clone, Copy, PartialEq)]
 enum Way {
+    /// Through the user's gateway, open or closed.
+    Gateway,
+    /// From this wallet, while it is open.
     Cassis,
     Address,
 }
@@ -34,17 +37,83 @@ pub struct DemoReceive {
     pub fiat: Option<String>,
 }
 
-/// Money in: a Cassis link to the wallet's own payment portal, which gives whoever pays an
-/// invoice on Liquid, or a plain Liquid address.
+/// Money in: a Cassis link to the user's page at their gateway, when they have one and it is
+/// online, or to the wallet's own payment portal, which gives whoever pays an invoice on Liquid,
+/// or a plain Liquid address.
 #[derive(PartialEq)]
 pub struct ReceiveScreen;
 
 impl Component for ReceiveScreen {
     fn render(&self) -> impl IntoElement {
-        let way = use_state(|| Way::Cassis);
-        let body: Element = match way() {
-            Way::Cassis => CassisReceive.into_element(),
-            Way::Address => AddressReceive.into_element(),
+        let engine = use_engine();
+        let account = use_hook({
+            let engine = engine.clone();
+            move || engine.gateway_account()
+        });
+        let registered = account.is_some();
+        let mut way = use_state(move || match registered {
+            true => Way::Gateway,
+            false => Way::Cassis,
+        });
+        let mut tries = use_state(|| 0u32);
+        let mut fell_back = use_state(|| false);
+        let check = use_future(move || {
+            let tried = tries();
+            let engine = engine.clone();
+            async move {
+                if !registered {
+                    return None;
+                }
+                let result = engine.check_gateway().await;
+                if result.is_err() && tried == 0 && *way.peek() == Way::Gateway {
+                    fell_back.set(true);
+                    way.set(Way::Cassis);
+                }
+                Some(result)
+            }
+        });
+        let online = match &*check.state().read() {
+            FutureState::Fulfilled(result) => result.clone(),
+            _ => None,
+        };
+        let body: Element = match (way(), account, online) {
+            (Way::Gateway, Some(account), Some(Ok(fiat))) => {
+                GatewayReceive { account, fiat }.into_element()
+            }
+            (Way::Gateway, _, Some(Err(error))) => rect()
+                .width(Size::fill())
+                .spacing(12.)
+                .child(notice(error, NEGATIVE))
+                .child(
+                    wide_button("Try again")
+                        .outline()
+                        .on_press(move |_| tries.set(tries() + 1)),
+                )
+                .into_element(),
+            (Way::Gateway, ..) => loading().into_element(),
+            (Way::Cassis, ..) => rect()
+                .width(Size::fill())
+                .spacing(16.)
+                .maybe_child(fell_back().then(|| {
+                    notice(
+                        "Your gateway cannot be reached: this link works only while the wallet is open.",
+                        NEGATIVE,
+                    )
+                }))
+                .child(CassisReceive)
+                .into_element(),
+            (Way::Address, ..) => AddressReceive.into_element(),
+        };
+        let ways: &[(Way, &'static str)] = match registered {
+            true => &[
+                (Way::Gateway, "Gateway"),
+                (Way::Cassis, "This wallet"),
+                (Way::Address, "Address"),
+            ],
+            false => &[
+                (Way::Cassis, "Cassis link"),
+                (Way::Address, "Liquid address"),
+            ],
         };
         ScrollView::new()
             .width(Size::fill())
@@ -55,13 +124,7 @@ impl Component for ReceiveScreen {
                     .width(Size::fill())
                     .padding((4., 16., 24., 16.))
                     .spacing(18.)
-                    .child(segmented(
-                        way,
-                        &[
-                            (Way::Cassis, "Cassis link"),
-                            (Way::Address, "Liquid address"),
-                        ],
-                    ))
+                    .child(segmented(way, ways))
                     .child(body),
             )
     }

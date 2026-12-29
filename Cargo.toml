@@ -30,13 +30,17 @@ freya-hypereffect = "0.3.0"
 freya-cop = "0.4.0"
 iroh = "1.0.3"
 hypereffect = "0.8.0"
-cassis-core = { git = "https://github.com/andunieee/cassis", rev = "6ceb805597c0b7fa7c364c4bed516cd97a8eb130" }
-cassis-networks = { git = "https://github.com/andunieee/cassis", rev = "6ceb805597c0b7fa7c364c4bed516cd97a8eb130", features = ["liquid"] }
-cassis-wallet = { git = "https://github.com/andunieee/cassis", rev = "6ceb805597c0b7fa7c364c4bed516cd97a8eb130", default-features = false }
+cassis-core = { git = "https://github.com/andunieee/cassis", rev = "a58f329bd72884fb6785e5711afec5187bb40e20" }
+cassis-networks = { git = "https://github.com/andunieee/cassis", rev = "a58f329bd72884fb6785e5711afec5187bb40e20", features = ["liquid"] }
+cassis-node = { git = "https://github.com/andunieee/cassis", rev = "a58f329bd72884fb6785e5711afec5187bb40e20" }
+cassis-wallet = { git = "https://github.com/andunieee/cassis", rev = "a58f329bd72884fb6785e5711afec5187bb40e20", default-features = false }
 lwk_common = "0.19"
 lwk_signer = "0.19"
 lwk_wollet = { version = "0.19", default-features = false, features = ["esplora"] }
 orangedb = "0.3.0"
+# What the node's database is on, to read the tables a new layout drops (see src/engine/upgrade.rs).
+redb = "4.4"
+postcard = { version = "1.1", default-features = false, features = ["use-std"] }
 tokio = { version = "1", features = ["rt-multi-thread", "sync", "time", "macros"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
