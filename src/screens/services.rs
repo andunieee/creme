@@ -6,6 +6,7 @@ use freya_cop::CopUri;
 
 use crate::{
     app::Route,
+    back::OnBack,
     engine::ServiceView,
     fmt,
     motion::{Appear, STAGGER_MS},
@@ -193,10 +194,16 @@ impl Component for Services {
                     .children(tiles),
             )
             .maybe(editing(), |el| {
-                el.child(overlay(PinSheet {
-                    services: all.clone(),
-                    editing,
-                }))
+                el.child(
+                    overlay(PinSheet {
+                        services: all.clone(),
+                        editing,
+                    })
+                    .child(OnBack::new(move || {
+                        let mut editing = editing;
+                        editing.set(false)
+                    })),
+                )
             })
             .into_element()
     }

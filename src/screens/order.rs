@@ -7,6 +7,7 @@ use futures::future::{Either, select};
 
 use crate::{
     app::Route,
+    back::OnBack,
     engine::{
         Engine, PaidInvoice, PaymentNotes, PaymentOffer, RouteOption, Routes,
         store::{CassisStatus, CopSession as StoredSession, CopSessionId, hop_fees_msat, unix_now},
@@ -469,7 +470,7 @@ impl Component for SheetView {
         let state = self.state;
         let card = sheet_card();
 
-        match &self.sheet {
+        let sheet = match &self.sheet {
             Sheet::Pay { offer } => overlay(card.child(PayCard {
                 offer: offer.clone(),
                 state,
@@ -484,7 +485,11 @@ impl Component for SheetView {
                 peer: self.peer.clone(),
             })),
             Sheet::Message(result) => overlay(message_card(card, result, state)),
-        }
+        };
+        sheet.child(OnBack::new(move || {
+            let mut state = state;
+            state.set(None)
+        }))
     }
 }
 

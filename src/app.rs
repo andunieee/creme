@@ -3,6 +3,7 @@ use std::{cell::Cell, collections::HashSet, f32::consts::PI, rc::Rc, time::Durat
 use freya::{animation::*, icons::lucide, prelude::*, router::*};
 
 use crate::{
+    back::{BackLayers, is_back, leave},
     engine::{Chain, Engine, TxKind, TxStatus, TxView, store::unix_now},
     fmt,
     motion::{Motion, ease_out, start, time, use_still},
@@ -113,6 +114,7 @@ fn base_dir() -> std::path::PathBuf {
 
 pub fn app() -> impl IntoElement {
     use_init_theme(|| wallet_theme(true));
+    use_provide_context(BackLayers::default);
     let selected_tx = use_state(|| None::<String>);
     use_provide_context(move || SelectedTx(selected_tx));
     let flow = use_state(|| None);
@@ -219,6 +221,18 @@ pub fn go(route: Route) {
     }
 }
 
+/// Back to the screen this one was opened from, else to the first tab, else out of the app.
+fn back_a_screen() {
+    let router = RouterContext::get();
+    if router.can_go_back() {
+        router.go_back();
+    } else if router.current::<Route>() != Route::Wallet {
+        let _ = router.replace(Route::Wallet);
+    } else {
+        leave();
+    }
+}
+
 #[derive(PartialEq)]
 struct Shell;
 
@@ -233,6 +247,7 @@ impl Component for Shell {
         let wide = width() >= SIDEBAR_FROM;
         let pan = crate::insets::use_keyboard_pan(insets);
         let route = use_route::<Route>();
+        let layers = use_consume::<BackLayers>();
         let order = use_open_order_provider();
         // The order flow stays open while its page or one of its payments shows.
         use_side_effect(move || {
@@ -298,7 +313,12 @@ impl Component for Shell {
             .theme_background()
             .theme_color()
             .padding((insets.top, insets.right, insets.bottom, insets.left))
-            .on_sized(move |e: Event<SizedEventData>| width.set_if_modified(e.area.width()));
+            .on_sized(move |e: Event<SizedEventData>| width.set_if_modified(e.area.width()))
+            .on_global_key_down(move |e: Event<KeyboardEventData>| {
+                if is_back(&e) && !layers.close_top() {
+                    back_a_screen();
+                }
+            });
         if wide {
             let sidebar = rect()
                 .key("nav")

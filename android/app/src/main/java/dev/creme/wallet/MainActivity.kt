@@ -179,6 +179,13 @@ class MainActivity : NativeActivity() {
         }
     }
 
+    /**
+     * Puts the app in the background, for the back button on the first screen. Called from Rust:
+     * the back key reaches it as handled, so Android does nothing of its own. Finishing instead
+     * would end the process (see [onDestroy]) and open the wallet anew next time.
+     */
+    fun leave() = runOnUiThread { moveTaskToBack(true) }
+
     /** Opens `url` in the browser. Called from Rust. */
     fun openUrl(url: String) = runOnUiThread {
         try {

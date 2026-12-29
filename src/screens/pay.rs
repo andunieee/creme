@@ -2,6 +2,7 @@ use freya::{clipboard::Clipboard, icons::lucide, prelude::*, router::RouterConte
 
 use crate::{
     app::Route,
+    back::OnBack,
     fmt,
     scan::{VIEWFINDER, Viewfinder},
     screens::{PayCard, Sheet, message_card, sheet_card},
@@ -255,16 +256,22 @@ impl Component for PayScreen {
                         ))
                     }),
             )
-            .maybe_child(sheet.read().clone().map(|s| match s {
-                Sheet::Pay { offer } => overlay(sheet_card().child(PayCard {
-                    offer,
-                    state: sheet,
-                    peer: None,
-                    cop_session: None,
-                })),
-                Sheet::Message(result) => overlay(message_card(sheet_card(), &result, sheet)),
-                // Only a page offers money.
-                Sheet::Receive { .. } => rect(),
+            .maybe_child(sheet.read().clone().map(|s| {
+                match s {
+                    Sheet::Pay { offer } => overlay(sheet_card().child(PayCard {
+                        offer,
+                        state: sheet,
+                        peer: None,
+                        cop_session: None,
+                    })),
+                    Sheet::Message(result) => overlay(message_card(sheet_card(), &result, sheet)),
+                    // Only a page offers money.
+                    Sheet::Receive { .. } => rect(),
+                }
+                .child(OnBack::new(move || {
+                    let mut sheet = sheet;
+                    sheet.set(None)
+                }))
             }))
     }
 }
