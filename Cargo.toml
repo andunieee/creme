@@ -30,10 +30,10 @@ freya-hypereffect = "0.3.0"
 freya-cop = "0.4.0"
 iroh = "1.0.3"
 hypereffect = "0.8.0"
-cassis-core = { git = "https://github.com/andunieee/cassis", rev = "a58f329bd72884fb6785e5711afec5187bb40e20" }
-cassis-networks = { git = "https://github.com/andunieee/cassis", rev = "a58f329bd72884fb6785e5711afec5187bb40e20", features = ["liquid"] }
-cassis-node = { git = "https://github.com/andunieee/cassis", rev = "a58f329bd72884fb6785e5711afec5187bb40e20" }
-cassis-wallet = { git = "https://github.com/andunieee/cassis", rev = "a58f329bd72884fb6785e5711afec5187bb40e20", default-features = false }
+cassis-core = { git = "https://github.com/andunieee/cassis", tag = "v0.9.0" }
+cassis-networks = { git = "https://github.com/andunieee/cassis", tag = "v0.9.0", features = ["liquid"] }
+cassis-node = { git = "https://github.com/andunieee/cassis", tag = "v0.9.0" }
+cassis-wallet = { git = "https://github.com/andunieee/cassis", tag = "v0.9.0", default-features = false }
 lwk_common = "0.19"
 lwk_signer = "0.19"
 lwk_wollet = { version = "0.19", default-features = false, features = ["esplora"] }
